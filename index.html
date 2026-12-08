@@ -1,0 +1,1857 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CotizaStock — Panel Admin</title>
+  <link rel="manifest" href="manifest-admin.json" />
+  <meta name="theme-color" content="#0b1220" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="CS Admin" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #111b2e;
+      --panel-2: #16233b;
+      --border: #243656;
+      --text: #e6edf7;
+      --muted: #93a4be;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --ok-bg: rgba(16, 185, 129, 0.16);
+      --ok-border: rgba(16, 185, 129, 0.45);
+      --ok-text: #34d399;
+      --warn-bg: rgba(245, 158, 11, 0.15);
+      --warn-border: rgba(245, 158, 11, 0.45);
+      --warn-text: #fbbf24;
+      --danger-text: #f87171;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 20px; line-height: 1.45; }
+    .container { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+    header {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+    header h1 { font-size: 1.2rem; font-weight: 700; }
+    header p { color: var(--muted); font-size: 0.88rem; }
+
+    .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .badge-ok {
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+      color: var(--ok-text);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+    .badge-warn {
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-text);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card h2 { font-size: 1.05rem; font-weight: 700; }
+    .sub { color: var(--muted); font-size: 0.86rem; }
+
+    label { display: block; font-size: 0.86rem; color: var(--muted); margin-bottom: 5px; }
+    input, select {
+      width: 100%;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 11px;
+      border-radius: 8px;
+      font-size: 0.92rem;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row-fx { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+    .row-fx > div { flex: 1 1 150px; }
+
+    .auto-img-preview {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .auto-img-preview img, .item-thumb {
+      width: 56px;
+      height: 56px;
+      border-radius: 8px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+      background: #0f172a;
+    }
+    .item-cell { display: flex; align-items: center; gap: 10px; }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
+    button.secondary:hover { background: #1e3152; }
+    button.ok-btn { background: #059669; }
+    button.ok-btn:hover { background: #047857; }
+    button.danger { background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.4); color: var(--danger-text); padding: 5px 9px; font-size: 0.8rem; }
+    button.danger:hover { background: rgba(239, 68, 68, 0.28); }
+
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    ul.links { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 0.92rem; }
+
+    .pdf-list { display: flex; flex-direction: column; gap: 8px; max-height: 210px; overflow-y: auto; }
+    .pdf-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.85rem;
+    }
+    .pdf-meta { color: var(--muted); font-size: 0.78rem; }
+    .pdf-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+    .quotes-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .quote-row {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 0.75fr auto;
+      gap: 8px;
+      align-items: center;
+    }
+    @media (max-width: 680px) {
+      .quote-row, .row-2 { grid-template-columns: 1fr; }
+    }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; background: var(--panel-2); }
+    td input, td select { padding: 6px 8px; font-size: 0.84rem; }
+
+    .best-pill {
+      display: inline-block;
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+      color: var(--ok-text);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .pending-pill {
+      display: inline-block;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-text);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .vendor-chip {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      margin: 2px 4px 2px 0;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .vendor-chip.winner {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok-text);
+      font-weight: 600;
+    }
+
+    .summary-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 0.92rem;
+    }
+    .summary-bar strong { color: var(--ok-text); font-size: 1.02rem; }
+
+    .vendor-summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+    }
+    .vendor-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .vendor-card.best-vendor {
+      border-color: var(--ok-border);
+      background: rgba(16, 185, 129, 0.08);
+    }
+
+    .evidence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .evidence-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .evidence-box img {
+      width: 100%;
+      max-height: 180px;
+      object-fit: contain;
+      background: #ffffff;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .evidence-box img.photo-ev { object-fit: cover; background: #0f172a; }
+
+    .msg { font-size: 0.84rem; color: var(--muted); }
+    .status-info { font-size: 0.85rem; color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>CotizaStock — Panel Admin</h1>
+        <p>Comparador de proveedores (USD / MXN), PDFs, imágenes PNG automáticas y monitoreo de entregas</p>
+      </div>
+      <div class="header-actions">
+        <span id="syncBadge" class="badge-warn">Conectando...</span>
+        <button id="btnSyncNow" class="ok-btn" type="button">Sincronizar ahora</button>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="row-fx">
+        <div>
+          <label for="usdRateInput">Tipo de cambio USD → MXN (automático + editable)</label>
+          <input id="usdRateInput" type="number" step="0.0001" min="1" value="20.00" />
+        </div>
+        <div style="flex: 0 0 auto;">
+          <button id="btnFetchUsd" class="secondary" type="button">Actualizar dólar</button>
+        </div>
+        <div style="flex: 2 1 240px;">
+          <div class="sub" id="fxStatus">Consultando tipo de cambio automático...</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>Agregar material y cotizaciones de empresas</h2>
+        <div>
+          <label for="itemName">Concepto o material</label>
+          <input id="itemName" type="text" placeholder="Ej. Codo OCC 15kV 200A 1/0 AWG" />
+        </div>
+
+        <div class="auto-img-preview">
+          <img id="liveItemThumb" alt="Vista previa automática del material" />
+          <div>
+            <strong style="font-size:0.88rem;">Imagen PNG generada automáticamente</strong>
+            <div id="liveItemThumbCaption" class="msg">Se crea sola según el nombre del artículo, sin intervención manual.</div>
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div>
+            <label for="itemQty">Cantidad requerida</label>
+            <input id="itemQty" type="number" min="1" step="1" value="1" />
+          </div>
+          <div>
+            <label for="itemUnit">Unidad</label>
+            <input id="itemUnit" type="text" value="pza" placeholder="pza, m, lote..." />
+          </div>
+        </div>
+
+        <div class="quotes-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:0.9rem;">Cotizaciones por empresa</strong>
+            <button id="btnAddQuoteRow" class="secondary" type="button">+ Agregar empresa</button>
+          </div>
+          <div id="quoteRowsContainer" style="display:flex; flex-direction:column; gap:8px;"></div>
+          <span class="msg">El sistema convierte USD a MXN con el tipo de cambio actual y marca el proveedor más barato.</span>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="btnSaveItem" type="button">Guardar y subir a nube</button>
+          <button id="btnClearForm" class="secondary" type="button">Limpiar formulario</button>
+        </div>
+        <div id="adminMsg" class="msg"></div>
+      </section>
+
+      <div style="display:flex; flex-direction:column; gap:18px;">
+        <section class="card">
+          <h2>PDFs de cotizaciones de empresas</h2>
+          <p class="sub">Puedes subir varios PDFs a la vez o ir agregando de uno en uno y asignarlos a cada proveedor.</p>
+          <div class="row-2">
+            <div>
+              <label for="pdfVendorSelect">Empresa de la cotización</label>
+              <select id="pdfVendorSelect">
+                <option value="Arlux">Arlux</option>
+                <option value="AME">AME</option>
+                <option value="AEI">AEI</option>
+                <option value="Dies">Dies</option>
+                <option value="Casver">Casver</option>
+                <option value="Centrifugados">Centrifugados</option>
+                <option value="Otra">Otra</option>
+              </select>
+            </div>
+            <div>
+              <label for="pdfCustomVendor">Nombre si eliges "Otra"</label>
+              <input id="pdfCustomVendor" type="text" placeholder="Ej. Proveedor Local" />
+            </div>
+          </div>
+          <div>
+            <label for="pdfInput">Seleccionar PDF(s) (uno o varios)</label>
+            <input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple />
+          </div>
+          <div id="pdfList" class="pdf-list">
+            <span class="msg">Sin PDFs cargados aún.</span>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Accesos de roles (misma carpeta)</h2>
+          <p class="sub">Comparte cada enlace según el área de trabajo:</p>
+          <ul class="links">
+            <li><a href="entrega.html">Checklist de Entrega a Distribuidores</a></li>
+            <li><a href="recepcion.html">Checklist de Recepción de Material</a></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+    <section class="card" id="pdfComparisonSection">
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+        <div>
+          <h2>Comparativa de materiales desde PDFs</h2>
+          <p class="sub">Empareja automáticamente los mismos materiales entre proveedores, muestra quién es más barato y genera el PDF de compra óptima.</p>
+        </div>
+        <div class="header-actions">
+          <button id="btnExtractComparePdfs" type="button">Analizar PDFs y comparar</button>
+          <button id="btnExportBestPdf" class="ok-btn" type="button">Generar PDF de compra óptima</button>
+          <button id="btnAddManualCompareRow" class="secondary" type="button">+ Agregar concepto manual</button>
+          <button id="btnClearCompareRows" class="danger" type="button">Limpiar tabla</button>
+        </div>
+      </div>
+
+      <div id="pdfCompareStatus" class="status-info">
+        Sube PDFs de dos o más empresas y haz clic en "Analizar PDFs y comparar" para detectar quién está más barato en cada pieza.
+      </div>
+
+      <div id="vendorWinnerSummary" class="vendor-summary-grid"></div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Proveedor</th>
+              <th>Concepto en PDF</th>
+              <th>Grupo / Material comparable</th>
+              <th>Cant.</th>
+              <th>P. Unit. PDF (MXN)</th>
+              <th>Importe MXN</th>
+              <th>Mejor P. Unit.</th>
+              <th>Estado</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="pdfCompareBody">
+            <tr><td colspan="9" class="msg">Sin conceptos comparados aún.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Monitoreo de entrega en tiempo real</h2>
+      <p class="sub">Consulta si la entrega ya se ejecutó, qué partidas fueron entregadas, quién recibió y su evidencia.</p>
+      <div class="summary-bar" id="deliverySummaryBar">
+        <div>Estatus general: <strong id="monDeliveryStatus">Sin reporte</strong></div>
+        <div>Folio / unidad: <strong id="monDeliveryFolio">—</strong></div>
+        <div>Recibió: <strong id="monDeliveryReceiver">—</strong></div>
+        <div>Partidas entregadas: <strong id="monDeliveryCount">0 / 0</strong></div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Material</th>
+              <th>Cant. Req.</th>
+              <th>Estatus entrega</th>
+              <th>Nota de entrega</th>
+            </tr>
+          </thead>
+          <tbody id="deliveryMonitorBody">
+            <tr><td colspan="4" class="msg">Sin datos de entrega cargados aún.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="evidence-grid">
+        <div class="evidence-box">
+          <strong style="font-size:0.88rem;">Firma de quien recibió</strong>
+          <img id="monSignatureImg" alt="Firma de quien recibió" style="display:none;" />
+          <span id="monSignatureEmpty" class="msg">Sin firma registrada.</span>
+        </div>
+        <div class="evidence-box">
+          <strong style="font-size:0.88rem;">Foto de quien recibió el material</strong>
+          <img id="monPhotoImg" class="photo-ev" alt="Foto de quien recibió" style="display:none;" />
+          <span id="monPhotoEmpty" class="msg">Sin fotografía registrada.</span>
+        </div>
+      </div>
+      <div id="monUpdatedAt" class="msg"></div>
+    </section>
+
+    <section class="card">
+      <h2>Catálogo, comparativa de proveedores y requisiciones</h2>
+      <div class="summary-bar">
+        <div>Partidas: <strong id="sumItems">0</strong></div>
+        <div>Mejor precio total combinado (MXN): <strong id="sumBestTotal">$0.00</strong></div>
+        <div>Ahorro vs cotización más cara: <strong id="sumSavings">$0.00</strong></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Concepto / Material</th>
+              <th>Cant.</th>
+              <th>Cotizaciones (MXN / USD)</th>
+              <th>Proveedor más barato</th>
+              <th>Mejor unitario MXN</th>
+              <th>Mejor total MXN</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="catalogBody">
+            <tr><td colspan="7" class="msg">Sin registros cargados aún.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://kkqngwjrlkergigzjvtm.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_LW-Sr7mSjD5nEdSYYkqy2w_WanG6YEV";
+
+    const ROW_ID = "main";
+    const CFG_KEY = "cotizastock_sb_cfg_v1";
+    const FX_CACHE_KEY = "cotizastock_usd_mxn_v1";
+    const DEFAULT_VENDORS = ["Arlux", "AME", "AEI", "Dies", "Casver", "Centrifugados"];
+
+    const state = {
+      items: [],
+      deliveries: { folio: "", receiverName: "", signature: "", photoData: "", rows: {}, updatedAt: "" },
+      receptions: {},
+      usdToMxn: 20.0,
+      usdUpdatedAt: null,
+      pdfs: [],
+      pdfComparisons: []
+    };
+
+    const uploadedPdfFiles = new Map();
+    const pdfObjectUrls = new Map();
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function hashText(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    }
+
+    function detectCategory(name) {
+      const s = String(name || "").toLowerCase();
+      if (/(cable|calibre|awg|conductor|alambre|hilo)/.test(s)) return { tag: "CABLE", c1: "#1d4ed8", c2: "#0ea5e9" };
+      if (/(codo|conector|terminal|mufa|aislador|herraje|post|varilla|quinta)/.test(s)) return { tag: "HERRAJE", c1: "#047857", c2: "#10b981" };
+      if (/(interruptor|pastilla|breaker|tablas|tablero|fusible|cuchilla|transformador)/.test(s)) return { tag: "EQUIPO", c1: "#6d28d9", c2: "#a855f7" };
+      if (/(tubo|tuberia|tubería|conduit|pvc|poliducto|charola)/.test(s)) return { tag: "TUBERÍA", c1: "#b45309", c2: "#f59e0b" };
+      return { tag: "MATERIAL", c1: "#0f766e", c2: "#2563eb" };
+    }
+
+    function generateAutoMaterialImage(name) {
+      const cleanName = String(name || "Artículo").trim() || "Artículo";
+      const cat = detectCategory(cleanName);
+      const words = cleanName.split(/\s+/).filter(Boolean);
+      const initials = words.slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "MT";
+      const shortLabel = cleanName.slice(0, 14);
+      const angleRad = ((hashText(cleanName) % 360) * Math.PI) / 180;
+
+      const c = document.createElement("canvas");
+      c.width = 240;
+      c.height = 240;
+      const ctx2d = c.getContext("2d");
+
+      const x2 = 120 + Math.cos(angleRad) * 120;
+      const y2 = 120 + Math.sin(angleRad) * 120;
+      const grad = ctx2d.createLinearGradient(120 - (x2 - 120), 120 - (y2 - 120), x2, y2);
+      grad.addColorStop(0, cat.c1);
+      grad.addColorStop(1, cat.c2);
+
+      ctx2d.fillStyle = grad;
+      ctx2d.beginPath();
+      ctx2d.roundRect(0, 0, 240, 240, 28);
+      ctx2d.fill();
+
+      ctx2d.fillStyle = "rgba(11, 18, 32, 0.35)";
+      ctx2d.strokeStyle = "rgba(255, 255, 255, 0.25)";
+      ctx2d.lineWidth = 2;
+      ctx2d.beginPath();
+      ctx2d.roundRect(16, 16, 208, 208, 20);
+      ctx2d.fill();
+      ctx2d.stroke();
+
+      ctx2d.fillStyle = "#e2e8f0";
+      ctx2d.font = "700 18px system-ui, -apple-system, sans-serif";
+      ctx2d.textAlign = "center";
+      ctx2d.fillText(cat.tag, 120, 64);
+
+      ctx2d.fillStyle = "#ffffff";
+      ctx2d.font = "800 56px system-ui, -apple-system, sans-serif";
+      ctx2d.fillText(initials, 120, 134);
+
+      ctx2d.fillStyle = "#f8fafc";
+      ctx2d.font = "600 17px system-ui, -apple-system, sans-serif";
+      ctx2d.fillText(shortLabel, 120, 186);
+
+      return c.toDataURL("image/png");
+    }
+
+    function getItemImage(item) {
+      if (item && typeof item.imageUrl === "string" && item.imageUrl.startsWith("data:image/png")) {
+        return item.imageUrl;
+      }
+      return generateAutoMaterialImage(item && item.name ? item.name : "Material");
+    }
+
+    function getItemKey(item, idx) {
+      return String(item.id ?? `${item.name}_${idx}`);
+    }
+
+    function updateLiveThumbnail() {
+      const val = document.getElementById("itemName").value;
+      const thumb = document.getElementById("liveItemThumb");
+      const cap = document.getElementById("liveItemThumbCaption");
+      thumb.src = generateAutoMaterialImage(val);
+      cap.textContent = val.trim()
+        ? `Imagen PNG automática generada para "${val.trim()}".`
+        : "Se crea sola según el nombre del artículo, sin intervención manual.";
+    }
+
+    function getSbConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(CFG_KEY) || "null");
+        if (saved && saved.url && saved.anonKey) return saved;
+      } catch (_) {}
+      return { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
+    }
+
+    function setSyncBadge(ok, label) {
+      const el = document.getElementById("syncBadge");
+      el.className = ok ? "badge-ok" : "badge-warn";
+      el.textContent = label;
+    }
+
+    function formatMXN(n) {
+      const val = Number(n) || 0;
+      return "$" + val.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function getEffectiveRate() {
+      const rate = parseFloat(document.getElementById("usdRateInput").value);
+      return Number.isFinite(rate) && rate > 0 ? rate : (state.usdToMxn || 20);
+    }
+
+    function toMXN(price, currency, rate) {
+      const p = Number(price) || 0;
+      return currency === "USD" ? p * rate : p;
+    }
+
+    async function fetchUsdToMxn(force = false) {
+      const fxStatus = document.getElementById("fxStatus");
+      if (!force) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(FX_CACHE_KEY) || "null");
+          if (cached && cached.rate && (Date.now() - cached.ts < 3600 * 1000)) {
+            state.usdToMxn = Number(cached.rate);
+            state.usdUpdatedAt = cached.updatedAt;
+            document.getElementById("usdRateInput").value = state.usdToMxn.toFixed(4);
+            fxStatus.textContent = `USD/MXN automático: $${state.usdToMxn.toFixed(4)} (${cached.updatedAt || "caché"})`;
+            renderAll();
+            return;
+          }
+        } catch (_) {}
+      }
+
+      fxStatus.textContent = "Actualizando tipo de cambio USD → MXN...";
+      try {
+        let rate = null;
+        const r1 = await fetch("https://open.er-api.com/v6/latest/USD");
+        if (r1.ok) {
+          const d1 = await r1.json();
+          if (d1 && d1.rates && typeof d1.rates.MXN === "number") rate = d1.rates.MXN;
+        }
+        if (!rate) {
+          const r2 = await fetch("https://api.frankfurter.app/latest?from=USD&to=MXN");
+          if (r2.ok) {
+            const d2 = await r2.json();
+            if (d2 && d2.rates && typeof d2.rates.MXN === "number") rate = d2.rates.MXN;
+          }
+        }
+        if (!rate) throw new Error("No se pudo obtener tasa MXN");
+
+        const nowStr = new Date().toLocaleString("es-MX");
+        state.usdToMxn = Number(rate);
+        state.usdUpdatedAt = nowStr;
+        document.getElementById("usdRateInput").value = state.usdToMxn.toFixed(4);
+        localStorage.setItem(FX_CACHE_KEY, JSON.stringify({ rate: state.usdToMxn, updatedAt: nowStr, ts: Date.now() }));
+        fxStatus.textContent = `USD/MXN actualizado: $${state.usdToMxn.toFixed(4)} (${nowStr})`;
+        renderAll();
+      } catch (err) {
+        fxStatus.textContent = `Sin conexión al tipo de cambio automático; usando $${getEffectiveRate().toFixed(4)} MXN (editable).`;
+      }
+    }
+
+    function createQuoteRow(vendor = "Arlux", price = "", currency = "MXN") {
+      const container = document.getElementById("quoteRowsContainer");
+      const row = document.createElement("div");
+      row.className = "quote-row";
+
+      const vendorSelect = document.createElement("select");
+      vendorSelect.className = "q-vendor";
+      DEFAULT_VENDORS.forEach((v) => {
+        const opt = document.createElement("option");
+        opt.value = v;
+        opt.textContent = v;
+        if (v === vendor) opt.selected = true;
+        vendorSelect.appendChild(opt);
+      });
+
+      const priceInput = document.createElement("input");
+      priceInput.type = "number";
+      priceInput.step = "0.01";
+      priceInput.min = "0";
+      priceInput.placeholder = "Precio unitario";
+      priceInput.className = "q-price";
+      priceInput.value = price;
+
+      const currSelect = document.createElement("select");
+      currSelect.className = "q-curr";
+      ["MXN", "USD"].forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c;
+        opt.textContent = c;
+        if (c === currency) opt.selected = true;
+        currSelect.appendChild(opt);
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "danger";
+      delBtn.textContent = "Quitar";
+      delBtn.onclick = () => {
+        if (container.children.length > 1) row.remove();
+      };
+
+      row.appendChild(vendorSelect);
+      row.appendChild(priceInput);
+      row.appendChild(currSelect);
+      row.appendChild(delBtn);
+      container.appendChild(row);
+    }
+
+    function resetQuoteRows() {
+      const container = document.getElementById("quoteRowsContainer");
+      container.innerHTML = "";
+      createQuoteRow("Arlux", "", "MXN");
+      createQuoteRow("AME", "", "MXN");
+    }
+
+    function evaluateItemQuotes(item, rate) {
+      const quotes = Array.isArray(item.quotes) && item.quotes.length
+        ? item.quotes
+        : [{ vendor: "General", price: Number(item.price) || 0, currency: item.currency || "MXN" }];
+
+      const valid = quotes
+        .map((q) => ({
+          vendor: (q.vendor || "Proveedor").trim(),
+          rawPrice: Number(q.price),
+          currency: q.currency === "USD" ? "USD" : "MXN",
+          mxnUnit: toMXN(q.price, q.currency, rate)
+        }))
+        .filter((q) => Number.isFinite(q.rawPrice) && q.rawPrice > 0);
+
+      if (!valid.length) {
+        const fallbackUnit = Number(item.price) || 0;
+        const qty = Number(item.qty) || 1;
+        return {
+          quotes: [],
+          bestVendor: "Sin cotizar",
+          bestUnitMxn: fallbackUnit,
+          bestTotalMxn: fallbackUnit * qty,
+          worstTotalMxn: fallbackUnit * qty
+        };
+      }
+
+      let best = valid[0];
+      let worst = valid[0];
+      for (const q of valid) {
+        if (q.mxnUnit < best.mxnUnit) best = q;
+        if (q.mxnUnit > worst.mxnUnit) worst = q;
+      }
+
+      const qty = Number(item.qty) || 1;
+      return {
+        quotes: valid,
+        bestVendor: best.vendor,
+        bestUnitMxn: best.mxnUnit,
+        bestTotalMxn: best.mxnUnit * qty,
+        worstTotalMxn: worst.mxnUnit * qty
+      };
+    }
+
+    function getSelectedPdfVendor() {
+      const sel = document.getElementById("pdfVendorSelect").value;
+      const custom = document.getElementById("pdfCustomVendor").value.trim();
+      return sel === "Otra" && custom ? custom : sel;
+    }
+
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes <= 0) return "";
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function renderPdfList() {
+      const listEl = document.getElementById("pdfList");
+      if (!Array.isArray(state.pdfs) || !state.pdfs.length) {
+        listEl.innerHTML = '<span class="msg">Sin PDFs cargados aún.</span>';
+        return;
+      }
+
+      listEl.innerHTML = "";
+      state.pdfs.forEach((pdf) => {
+        const div = document.createElement("div");
+        div.className = "pdf-item";
+
+        const info = document.createElement("div");
+        const sizeTxt = formatBytes(pdf.size);
+        const dateTxt = pdf.uploadedAt ? new Date(pdf.uploadedAt).toLocaleString("es-MX") : "";
+        info.innerHTML = `<div><strong>${escapeHtml(pdf.vendor || "Proveedor")}</strong> — ${escapeHtml(pdf.name)}</div><div class="pdf-meta">${escapeHtml([sizeTxt, dateTxt].filter(Boolean).join(" · "))}</div>`;
+
+        const actions = document.createElement("div");
+        actions.className = "pdf-actions";
+
+        const fileObj = uploadedPdfFiles.get(pdf.id);
+        let url = pdfObjectUrls.get(pdf.id);
+        if (!url && fileObj) {
+          url = URL.createObjectURL(fileObj);
+          pdfObjectUrls.set(pdf.id, url);
+        } else if (!url && typeof pdf.dataUrl === "string" && pdf.dataUrl.startsWith("data:application/pdf")) {
+          url = pdf.dataUrl;
+        }
+
+        if (url) {
+          const viewBtn = document.createElement("button");
+          viewBtn.type = "button";
+          viewBtn.className = "secondary";
+          viewBtn.textContent = "Ver PDF";
+          viewBtn.onclick = () => window.open(url, "_blank", "noopener,noreferrer");
+          actions.appendChild(viewBtn);
+        }
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "danger";
+        delBtn.textContent = "Quitar";
+        delBtn.onclick = async () => {
+          state.pdfs = state.pdfs.filter((p) => p.id !== pdf.id);
+          uploadedPdfFiles.delete(pdf.id);
+          const oldUrl = pdfObjectUrls.get(pdf.id);
+          if (oldUrl) {
+            URL.revokeObjectURL(oldUrl);
+            pdfObjectUrls.delete(pdf.id);
+          }
+          renderPdfList();
+          await pushStateToSupabase();
+        };
+        actions.appendChild(delBtn);
+
+        div.append(info, actions);
+        listEl.appendChild(div);
+      });
+    }
+
+    async function extractTextFromPdfFile(fileOrDataUrl) {
+      if (!window.pdfjsLib) throw new Error("PDF.js no está cargado.");
+      let typedArray;
+      if (fileOrDataUrl instanceof File) {
+        const buf = await fileOrDataUrl.arrayBuffer();
+        typedArray = new Uint8Array(buf);
+      } else if (typeof fileOrDataUrl === "string" && fileOrDataUrl.includes(",")) {
+        const base64 = fileOrDataUrl.split(",")[1];
+        const bin = atob(base64);
+        typedArray = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) typedArray[i] = bin.charCodeAt(i);
+      } else {
+        throw new Error("Archivo PDF no disponible en memoria.");
+      }
+
+      const pdf = await pdfjsLib.getDocument({ data: typedArray }).promise;
+      let fullText = "";
+
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        const linesMap = new Map();
+        for (const item of content.items) {
+          if (!item.str || !item.str.trim()) continue;
+          const y = Math.round(item.transform[5] / 4) * 4;
+          if (!linesMap.has(y)) linesMap.set(y, []);
+          linesMap.get(y).push({ x: item.transform[4], str: item.str.trim() });
+        }
+        const ys = Array.from(linesMap.keys()).sort((a, b) => b - a);
+        for (const y of ys) {
+          const line = linesMap.get(y).sort((a, b) => a.x - b.x).map((o) => o.str).join(" ");
+          fullText += line + "\n";
+        }
+      }
+      return fullText;
+    }
+
+    // Extrae concepto, cantidad y precio unitario real de cada línea del PDF
+    function parseLinesToComparison(text, vendor) {
+      const results = [];
+      const lines = String(text || "")
+        .split(/\r?\n/)
+        .map((l) => l.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+
+      const blacklistRegex =
+        /\b(av\.?|ave\.?|avenida|calle|col\.?|colonia|mza\.?|mz\.?|lote|reg\.?|c\.?p\.?|tel\.?|telefono|teléfono|cel\.?|correo|email|rfc|curp|fecha|folio|serie|cotizaci[oó]n|vigencia|condiciones|cr[eé]dito|banco|cuenta|clabe|subtotal|iva|total|p[aá]gina|pagina|entrega|tiempo de entrega|moneda|sub c\/desc|agente|impuestos)\b/i;
+
+      const materialSignalRegex =
+        /\b(pza|pz|pieza|piezas|tr|m|mt|mts|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos|lote|paquete|bolsa|bota|cable|calibre|awg|tubo|tuber[ií]a|conduit|pvc|interruptor|riel|din|pegamento|cemento|cinta|aislante|cincho|conector|codo|terminal|mufa|fusible|breaker|pastilla|luminaria|l[aá]mpara|focos?|foco|led|varilla|quinta|redondo)\b|([A-Z]{2,6}\s*[-–]\s*\d+)/i;
+
+      const cleanLineBase = (s) => s.replace(/\b\d+(?:\.\d+)?\s*%/g, " ");
+
+      const tokenRegex = /(\$?\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?|\$\s*\d+(?:\.\d{1,4})?)(\s*(?:kv|v|w|a|amp|mm|cm|m|mts|tr|kg|awg|pza|pz|piezas?|rollos?|cajas?|tramos?|\/[0-9]+))?/gi;
+
+      for (const rawLine of lines) {
+        const line = cleanLineBase(rawLine);
+        if (line.length < 8 || line.length > 240) continue;
+        if (blacklistRegex.test(line)) continue;
+        if (!materialSignalRegex.test(line)) continue;
+
+        const numericTokens = [];
+        for (const m of line.matchAll(tokenRegex)) {
+          const raw = m[0];
+          const numStr = raw.replace(/[^0-9.]/g, "");
+          const val = Number(numStr);
+          const unitSuffix = (m[2] || "").trim().toLowerCase();
+          const hasDollar = raw.includes("$");
+          const hasDecimal = numStr.includes(".");
+
+          if (!Number.isFinite(val) || val <= 0 || val > 5000000) continue;
+          if (/^\d{8,}$/.test(numStr)) continue;
+
+          const isQtyUnit = /^(pza|pz|pieza|piezas|tr|m|mt|mts|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)$/.test(unitSuffix);
+          const isTechnicalSpec = Boolean(unitSuffix && !isQtyUnit);
+
+          numericTokens.push({
+            raw,
+            numStr,
+            val,
+            hasDollar,
+            hasDecimal,
+            isQtyUnit,
+            isTechnicalSpec,
+            index: m.index ?? 0
+          });
+        }
+
+        const moneyTokens = numericTokens.filter(
+          (t) => !t.isTechnicalSpec && !t.isQtyUnit && (t.hasDollar || t.hasDecimal)
+        );
+        const priceCandidates = moneyTokens.length
+          ? moneyTokens
+          : numericTokens.filter((t) => !t.isTechnicalSpec && !t.isQtyUnit && t.val >= 10);
+
+        if (!priceCandidates.length) continue;
+
+        const qtyCandidates = numericTokens.filter(
+          (t) => !t.isTechnicalSpec && !t.hasDollar && t.val > 0 && t.val <= 50000
+        );
+
+        let qty = 1;
+        let qtyTokenUsed = null;
+
+        if (priceCandidates.length >= 2) {
+          const lastMoney = priceCandidates[priceCandidates.length - 1].val;
+          const prevMoney = priceCandidates[priceCandidates.length - 2].val;
+          if (prevMoney > 0 && lastMoney > prevMoney) {
+            const ratio = lastMoney / prevMoney;
+            const matchingQty = qtyCandidates.find((q) => Math.abs(q.val - ratio) < 0.08 && q.val > 0 && q.val <= 10000);
+            if (matchingQty) {
+              qty = matchingQty.val;
+              qtyTokenUsed = matchingQty;
+            }
+          }
+        }
+
+        if (!qtyTokenUsed) {
+          const explicitUnitQty = qtyCandidates.find((q) => q.isQtyUnit);
+          const nonMoneyQty = qtyCandidates.find((q) => !q.hasDecimal && q.val <= 5000) || qtyCandidates[0];
+          qtyTokenUsed = explicitUnitQty || nonMoneyQty || null;
+          qty = qtyTokenUsed ? qtyTokenUsed.val : 1;
+        }
+
+        let chosenPrice = priceCandidates[priceCandidates.length - 1].val;
+        if (priceCandidates.length >= 2) {
+          const prev = priceCandidates[priceCandidates.length - 2].val;
+          const last = priceCandidates[priceCandidates.length - 1].val;
+          if (Math.abs(prev * qty - last) < 0.08 || (qty > 1 && Math.abs((last / qty) - prev) < 0.08)) {
+            chosenPrice = prev;
+          }
+        }
+
+        if (qtyTokenUsed && Math.abs(qtyTokenUsed.val - chosenPrice) < 0.0001) {
+          qty = 1;
+          qtyTokenUsed = null;
+        }
+
+        let concept = line
+          .replace(/\$\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?/g, " ")
+          .replace(/\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/g, " ")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+
+        if (qtyTokenUsed) {
+          const qEsc = qtyTokenUsed.numStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          concept = concept
+            .replace(new RegExp(`\\b${qEsc}\\s*(?:pza|pz|pieza|piezas|tr|m|mt|mts|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)?\\b`, "gi"), " ")
+            .replace(/\s{2,}/g, " ")
+            .trim();
+        }
+
+        if (concept.length < 5 || chosenPrice <= 0) continue;
+
+        results.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          vendor: vendor || "Proveedor",
+          conceptPdf: concept.slice(0, 120),
+          matchedItemName: "",
+          qty,
+          priceUnitMxn: chosenPrice
+        });
+      }
+
+      return results;
+    }
+
+    // Genera una clave canónica de material para comparar aunque cada proveedor escriba distinto su descripción o código
+    function buildCanonicalMaterialKey(text) {
+      const s = String(text || "")
+        .toLowerCase()
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+      const dims = Array.from(s.matchAll(/\b\d+(?:\.\d+)?\s*(?:mm|cm|m|mts|awg|kv|a|v)\b|\b\d+\s*\/\s*\d+\b/g))
+        .map((m) => m[0].replace(/\s+/g, ""));
+
+      let family = "";
+      if (/interruptor|breaker|pastilla|qo240|din/.test(s)) family = "interruptor";
+      else if (/cemento|pegamento/.test(s)) family = "pegamento_cemento";
+      else if (/cable|conductor|thhw/.test(s)) family = "cable_thhw";
+      else if (/cinta|aislante|tem-?flex|vinil/.test(s)) family = "cinta_aislante";
+      else if (/cincho|collarin/.test(s)) family = "cincho";
+      else if (/varilla|coperweld/.test(s)) family = "varilla_tierra";
+      else if (/conector/.test(s)) family = "conector";
+      else if (/quinta/.test(s)) family = "quinta_terminal";
+      else if (/tubo|pvc|conduit/.test(s)) family = "tubo_pvc";
+      else if (/terminal/.test(s)) family = "terminal";
+      else if (/redondo|jardin/.test(s)) family = "registro_jardin";
+      else if (/espuma|poliuretano/.test(s)) family = "espuma_poliuretano";
+
+      if (family) {
+        return `${family}|${dims.sort().join(",")}`;
+      }
+
+      const words = s
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !/^(pza|pz|pieza|piezas|mts|metro|metros|rollo|caja|tramo|para|con|de|del|la|el|los|las|tipo|marca|negro|negra|blanco|blanca)$/.test(w));
+
+      return "gen:" + words.slice(0, 4).join(" ");
+    }
+
+    function normalizeComparisonKey(row) {
+      if (row.matchedItemName && row.matchedItemName.trim()) {
+        return "cat:" + row.matchedItemName.trim().toLowerCase();
+      }
+      return buildCanonicalMaterialKey(row.conceptPdf);
+    }
+
+    // Empareja automáticamente filas de distintos proveedores que correspondan al mismo material
+    function autoMatchComparisonRows() {
+      const rows = Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [];
+      if (!rows.length) return;
+
+      const byCanonical = new Map();
+      rows.forEach((r) => {
+        const ck = buildCanonicalMaterialKey(r.conceptPdf);
+        if (!byCanonical.has(ck)) byCanonical.set(ck, []);
+        byCanonical.get(ck).push(r);
+      });
+
+      byCanonical.forEach((groupRows, ck) => {
+        if (groupRows.length < 2) return;
+        const alreadyNamed = groupRows.find((x) => x.matchedItemName && x.matchedItemName.trim());
+        const label = alreadyNamed
+          ? alreadyNamed.matchedItemName.trim()
+          : (ck.startsWith("gen:") ? groupRows[0].conceptPdf.slice(0, 45) : ck.replace("|", " — ").replace(/_/g, " ").toUpperCase());
+
+        groupRows.forEach((r) => {
+          if (!r.matchedItemName || !r.matchedItemName.trim()) {
+            r.matchedItemName = label;
+          }
+        });
+      });
+    }
+
+    function findBestCatalogMatch(concept) {
+      if (!Array.isArray(state.items) || !state.items.length) return "";
+      const ck = buildCanonicalMaterialKey(concept);
+      for (const item of state.items) {
+        if (buildCanonicalMaterialKey(item.name) === ck) return item.name;
+      }
+      const words = String(concept || "").toLowerCase().split(/\W+/).filter((w) => w.length >= 3);
+      let best = { name: "", score: 0 };
+      for (const item of state.items) {
+        const nameLow = String(item.name || "").toLowerCase();
+        let score = 0;
+        for (const w of words) {
+          if (nameLow.includes(w)) score++;
+        }
+        if (score > best.score) best = { name: item.name, score };
+      }
+      return best.score > 0 ? best.name : "";
+    }
+
+    function getBestPurchasePlan() {
+      const rows = Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [];
+      const groups = new Map();
+
+      rows.forEach((r) => {
+        const pu = Number(r.priceUnitMxn) || 0;
+        const qty = Number(r.qty) || 1;
+        if (pu <= 0) return;
+        const key = normalizeComparisonKey(r);
+        const displayName = (r.matchedItemName && r.matchedItemName.trim()) || r.conceptPdf || "Material";
+        if (!groups.has(key)) {
+          groups.set(key, { key, name: displayName, offers: [] });
+        }
+        const g = groups.get(key);
+        if (r.matchedItemName && r.matchedItemName.trim()) g.name = r.matchedItemName.trim();
+        g.offers.push({
+          vendor: (r.vendor || "Proveedor").trim() || "Proveedor",
+          conceptPdf: r.conceptPdf,
+          qty,
+          unitPrice: pu,
+          totalPrice: pu * qty
+        });
+      });
+
+      const picks = [];
+      let grandTotal = 0;
+      const byVendor = new Map();
+
+      groups.forEach((g) => {
+        g.offers.sort((a, b) => a.unitPrice - b.unitPrice);
+        const winner = g.offers[0];
+        const secondBest = g.offers[1] || null;
+        const savingsVsNext = secondBest ? Math.max(0, (secondBest.unitPrice - winner.unitPrice) * winner.qty) : 0;
+
+        picks.push({
+          material: g.name,
+          conceptPdf: winner.conceptPdf,
+          vendor: winner.vendor,
+          qty: winner.qty,
+          unitPrice: winner.unitPrice,
+          totalPrice: winner.totalPrice,
+          savingsVsNext,
+          offersCount: g.offers.length
+        });
+
+        grandTotal += winner.totalPrice;
+        if (!byVendor.has(winner.vendor)) {
+          byVendor.set(winner.vendor, { vendor: winner.vendor, itemsCount: 0, subtotal: 0 });
+        }
+        const vEntry = byVendor.get(winner.vendor);
+        vEntry.itemsCount += 1;
+        vEntry.subtotal += winner.totalPrice;
+      });
+
+      return {
+        picks,
+        grandTotal,
+        byVendor: Array.from(byVendor.values()).sort((a, b) => b.subtotal - a.subtotal)
+      };
+    }
+
+    function exportBestPurchasePdf() {
+      const plan = getBestPurchasePlan();
+      if (!plan.picks.length) {
+        alert("Primero analiza o agrega conceptos con precio en la comparativa de PDFs.");
+        return;
+      }
+
+      const dateStr = new Date().toLocaleString("es-MX");
+      const vendorRowsHtml = plan.byVendor
+        .map(
+          (v) => `
+          <tr>
+            <td><strong>${escapeHtml(v.vendor)}</strong></td>
+            <td style="text-align:center;">${v.itemsCount}</td>
+            <td style="text-align:right;"><strong>${formatMXN(v.subtotal)}</strong></td>
+          </tr>
+        `
+        )
+        .join("");
+
+      const picksRowsHtml = plan.picks
+        .map(
+          (p, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td><strong>${escapeHtml(p.material)}</strong><div style="font-size:11px;color:#555;">${escapeHtml(p.conceptPdf)}</div></td>
+            <td><strong>${escapeHtml(p.vendor)}</strong></td>
+            <td style="text-align:right;">${p.qty}</td>
+            <td style="text-align:right;">${formatMXN(p.unitPrice)}</td>
+            <td style="text-align:right;"><strong>${formatMXN(p.totalPrice)}</strong></td>
+          </tr>
+        `
+        )
+        .join("");
+
+      const htmlDoc = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>CotizaStock — Plan de Compra Óptima</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 28px; }
+    h1 { font-size: 20px; margin-bottom: 4px; }
+    .meta { color: #4b5563; font-size: 12px; margin-bottom: 18px; }
+    h2 { font-size: 15px; margin: 20px 0 8px; border-bottom: 1px solid #d1d5db; padding-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+    th, td { border: 1px solid #d1d5db; padding: 7px 9px; }
+    th { background: #f3f4f6; text-align: left; }
+    .total-box { margin-top: 14px; padding: 12px; background: #ecfdf5; border: 1px solid #6ee7b7; border-radius: 6px; font-size: 14px; }
+    @media print {
+      .no-print { display: none; }
+      body { margin: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom:14px;">
+    <button onclick="window.print()" style="padding:8px 14px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">
+      Guardar como PDF / Imprimir
+    </button>
+  </div>
+  <h1>CotizaStock — Guía de Compra al Mejor Precio</h1>
+  <div class="meta">Generado: ${escapeHtml(dateStr)} · Partidas seleccionadas: ${plan.picks.length}</div>
+
+  <h2>1. Resumen a quién comprar y cuánto pagar por empresa</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Empresa ganadora</th>
+        <th style="text-align:center;">Partidas asignadas</th>
+        <th style="text-align:right;">Subtotal a comprar</th>
+      </tr>
+    </thead>
+    <tbody>${vendorRowsHtml}</tbody>
+  </table>
+
+  <h2>2. Detalle pieza por pieza (mejor precio unitario)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Material / Concepto</th>
+        <th>Comprar a</th>
+        <th style="text-align:right;">Cant.</th>
+        <th style="text-align:right;">P. Unit.</th>
+        <th style="text-align:right;">Importe</th>
+      </tr>
+    </thead>
+    <tbody>${picksRowsHtml}</tbody>
+  </table>
+
+  <div class="total-box">
+    <strong>Total combinado óptimo (MXN): ${formatMXN(plan.grandTotal)}</strong>
+  </div>
+</body>
+</html>`;
+
+      const win = window.open("", "_blank", "noopener,noreferrer");
+      if (win) {
+        win.document.open();
+        win.document.write(htmlDoc);
+        win.document.close();
+      } else {
+        alert("Permite las ventanas emergentes en tu navegador para abrir y guardar el PDF.");
+      }
+    }
+
+    function renderVendorWinnerSummary(rows, minByGroup) {
+      const box = document.getElementById("vendorWinnerSummary");
+      if (!rows.length) {
+        box.innerHTML = "";
+        return;
+      }
+
+      const vendorStats = new Map();
+      const groupBestVendor = new Map();
+
+      rows.forEach((r) => {
+        const gk = normalizeComparisonKey(r);
+        const pu = Number(r.priceUnitMxn) || 0;
+        if (pu <= 0) return;
+        const bestPu = minByGroup[gk];
+        const isBest = bestPu !== undefined && Math.abs(pu - bestPu) < 0.0001;
+        if (isBest) groupBestVendor.set(gk, (r.vendor || "Proveedor").trim());
+      });
+
+      rows.forEach((r) => {
+        const vName = (r.vendor || "Proveedor").trim() || "Proveedor";
+        const pu = Number(r.priceUnitMxn) || 0;
+        const qty = Number(r.qty) || 1;
+        if (pu <= 0) return;
+
+        if (!vendorStats.has(vName)) {
+          vendorStats.set(vName, { vendor: vName, itemsQuoted: 0, wins: 0, totalMxn: 0 });
+        }
+        const st = vendorStats.get(vName);
+        st.itemsQuoted += 1;
+        st.totalMxn += pu * qty;
+
+        const gk = normalizeComparisonKey(r);
+        if (groupBestVendor.get(gk) === vName) {
+          st.wins += 1;
+        }
+      });
+
+      const list = Array.from(vendorStats.values()).sort((a, b) => b.wins - a.wins || a.totalMxn - b.totalMxn);
+      if (!list.length) {
+        box.innerHTML = "";
+        return;
+      }
+
+      const topVendor = list[0].vendor;
+      const plan = getBestPurchasePlan();
+
+      box.innerHTML = list
+        .map((st) => {
+          const isTop = st.vendor === topVendor && list.length > 1;
+          const vPlan = plan.byVendor.find((x) => x.vendor === st.vendor);
+          const optBuy = vPlan ? formatMXN(vPlan.subtotal) : "$0.00";
+          return `
+            <div class="vendor-card ${isTop ? "best-vendor" : ""}">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <strong>${escapeHtml(st.vendor)}</strong>
+                ${isTop ? '<span class="best-pill">Más barato en más partidas</span>' : '<span class="vendor-chip">Cotizante</span>'}
+              </div>
+              <div class="msg">Mejor precio en: <strong>${st.wins}</strong> de ${st.itemsQuoted} partidas</div>
+              <div class="msg">Compra óptima asignada: <strong>${optBuy}</strong> · Total cotizado: ${formatMXN(st.totalMxn)}</div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderPdfComparison() {
+      const tbody = document.getElementById("pdfCompareBody");
+      const rows = Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [];
+
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="9" class="msg">Sin conceptos comparados aún.</td></tr>';
+        document.getElementById("vendorWinnerSummary").innerHTML = "";
+        return;
+      }
+
+      const minByGroup = {};
+      const groupLabels = new Set();
+      for (const r of rows) {
+        const key = normalizeComparisonKey(r);
+        const pu = Number(r.priceUnitMxn) || 0;
+        if (r.matchedItemName && r.matchedItemName.trim()) groupLabels.add(r.matchedItemName.trim());
+        if (!key || pu <= 0) continue;
+        if (minByGroup[key] === undefined || pu < minByGroup[key]) {
+          minByGroup[key] = pu;
+        }
+      }
+
+      renderVendorWinnerSummary(rows, minByGroup);
+
+      const allMatchOptions = [
+        ...state.items.map((it) => it.name),
+        ...Array.from(groupLabels)
+      ].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
+
+      tbody.innerHTML = "";
+      rows.forEach((r, idx) => {
+        const key = normalizeComparisonKey(r);
+        const bestUnit = minByGroup[key];
+        const pu = Number(r.priceUnitMxn) || 0;
+        const qty = Number(r.qty) || 1;
+        const lineTotal = pu * qty;
+        const isBest = bestUnit !== undefined && pu > 0 && Math.abs(pu - bestUnit) < 0.0001;
+
+        const matchOptionsHtml = [
+          '<option value="">-- Automático --</option>',
+          ...allMatchOptions.map(
+            (optName) =>
+              `<option value="${escapeHtml(optName)}" ${r.matchedItemName === optName ? "selected" : ""}>${escapeHtml(optName)}</option>`
+          )
+        ].join("");
+
+        let statusBadge = '<span class="pending-pill">Sin par</span>';
+        if (bestUnit !== undefined && pu > 0) {
+          statusBadge = isBest
+            ? '<span class="best-pill">Más barato</span>'
+            : `<span class="pending-pill">+${formatMXN(pu - bestUnit)} c/u</span>`;
+        }
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><input type="text" value="${escapeHtml(r.vendor)}" data-cidx="${idx}" data-field="vendor" style="width:110px;" /></td>
+          <td><input type="text" value="${escapeHtml(r.conceptPdf)}" data-cidx="${idx}" data-field="conceptPdf" style="width:220px;" /></td>
+          <td><select data-cidx="${idx}" data-field="matchedItemName" style="max-width:205px;">${matchOptionsHtml}</select></td>
+          <td><input type="number" step="any" min="0.01" value="${qty}" data-cidx="${idx}" data-field="qty" style="width:72px;" /></td>
+          <td><input type="number" step="0.01" min="0" value="${pu}" data-cidx="${idx}" data-field="priceUnitMxn" style="width:100px;" /></td>
+          <td><strong>${formatMXN(lineTotal)}</strong></td>
+          <td>${bestUnit !== undefined ? formatMXN(bestUnit) : "—"}</td>
+          <td>${statusBadge}</td>
+          <td><button type="button" class="danger" data-del-cidx="${idx}">✕</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      tbody.querySelectorAll("input, select").forEach((el) => {
+        el.addEventListener("change", async (ev) => {
+          const i = Number(ev.target.dataset.cidx);
+          const field = ev.target.dataset.field;
+          if (!state.pdfComparisons[i]) return;
+          state.pdfComparisons[i][field] = (field === "qty" || field === "priceUnitMxn")
+            ? (Number(ev.target.value) || 0)
+            : ev.target.value;
+          renderPdfComparison();
+          await pushStateToSupabase();
+        });
+      });
+
+      tbody.querySelectorAll("[data-del-cidx]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const i = Number(btn.dataset.delCidx);
+          state.pdfComparisons.splice(i, 1);
+          renderPdfComparison();
+          await pushStateToSupabase();
+        });
+      });
+    }
+
+    function renderDeliveryMonitor() {
+      const del = state.deliveries && typeof state.deliveries === "object" ? state.deliveries : {};
+      const rowsMap = del.rows && typeof del.rows === "object" ? del.rows : {};
+      const totalItems = state.items.length;
+
+      let deliveredCount = 0;
+      state.items.forEach((item, idx) => {
+        const key = getItemKey(item, idx);
+        if (rowsMap[key] && rowsMap[key].delivered) deliveredCount++;
+      });
+
+      const statusEl = document.getElementById("monDeliveryStatus");
+      if (!totalItems) {
+        statusEl.textContent = "Sin partidas";
+      } else if (deliveredCount === totalItems && totalItems > 0) {
+        statusEl.textContent = "Entrega completa";
+      } else if (deliveredCount > 0 || del.updatedAt) {
+        statusEl.textContent = "Entrega parcial / ejecutada";
+      } else {
+        statusEl.textContent = "Pendiente de entrega";
+      }
+
+      document.getElementById("monDeliveryFolio").textContent = del.folio || "—";
+      document.getElementById("monDeliveryReceiver").textContent = del.receiverName || "—";
+      document.getElementById("monDeliveryCount").textContent = `${deliveredCount} / ${totalItems}`;
+
+      const tbody = document.getElementById("deliveryMonitorBody");
+      if (!totalItems) {
+        tbody.innerHTML = '<tr><td colspan="4" class="msg">Sin datos de entrega cargados aún.</td></tr>';
+      } else {
+        tbody.innerHTML = "";
+        state.items.forEach((item, idx) => {
+          const key = getItemKey(item, idx);
+          const info = rowsMap[key] || { delivered: false, note: "" };
+          const tr = document.createElement("tr");
+
+          const tdMat = document.createElement("td");
+          tdMat.innerHTML = `<div class="item-cell"><img class="item-thumb" src="${getItemImage(item)}" alt="${escapeHtml(item.name)}" /><span><strong>${escapeHtml(item.name)}</strong></span></div>`;
+
+          const tdQty = document.createElement("td");
+          tdQty.textContent = `${item.qty ?? 1} ${item.unit || "pza"}`;
+
+          const tdSt = document.createElement("td");
+          tdSt.innerHTML = info.delivered
+            ? '<span class="best-pill">Entregado</span>'
+            : '<span class="pending-pill">Pendiente</span>';
+
+          const tdNote = document.createElement("td");
+          tdNote.textContent = info.note || "—";
+
+          tr.append(tdMat, tdQty, tdSt, tdNote);
+          tbody.appendChild(tr);
+        });
+      }
+
+      const sigImg = document.getElementById("monSignatureImg");
+      const sigEmpty = document.getElementById("monSignatureEmpty");
+      if (del.signature) {
+        sigImg.src = del.signature;
+        sigImg.style.display = "block";
+        sigEmpty.style.display = "none";
+      } else {
+        sigImg.removeAttribute("src");
+        sigImg.style.display = "none";
+        sigEmpty.style.display = "block";
+      }
+
+      const photoImg = document.getElementById("monPhotoImg");
+      const photoEmpty = document.getElementById("monPhotoEmpty");
+      if (del.photoData) {
+        photoImg.src = del.photoData;
+        photoImg.style.display = "block";
+        photoEmpty.style.display = "none";
+      } else {
+        photoImg.removeAttribute("src");
+        photoImg.style.display = "none";
+        photoEmpty.style.display = "block";
+      }
+
+      const updEl = document.getElementById("monUpdatedAt");
+      updEl.textContent = del.updatedAt
+        ? `Última actualización de entrega: ${new Date(del.updatedAt).toLocaleString("es-MX")}`
+        : "";
+    }
+
+    function renderCatalog() {
+      const tbody = document.getElementById("catalogBody");
+      const rate = getEffectiveRate();
+
+      if (!state.items.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="msg">Sin registros cargados aún.</td></tr>';
+        document.getElementById("sumItems").textContent = "0";
+        document.getElementById("sumBestTotal").textContent = formatMXN(0);
+        document.getElementById("sumSavings").textContent = formatMXN(0);
+        return;
+      }
+
+      let totalBest = 0;
+      let totalWorst = 0;
+      tbody.innerHTML = "";
+
+      state.items.forEach((item, idx) => {
+        const autoImg = getItemImage(item);
+        const evalRes = evaluateItemQuotes(item, rate);
+        totalBest += evalRes.bestTotalMxn;
+        totalWorst += evalRes.worstTotalMxn;
+
+        const tr = document.createElement("tr");
+
+        const tdName = document.createElement("td");
+        tdName.innerHTML = `<div class="item-cell"><img class="item-thumb" src="${autoImg}" alt="${escapeHtml(item.name)}" /><div><strong>${escapeHtml(item.name)}</strong><div class="pdf-meta">${escapeHtml(item.unit || "pza")}</div></div></div>`;
+
+        const tdQty = document.createElement("td");
+        tdQty.textContent = String(item.qty || 1);
+
+        const tdQuotes = document.createElement("td");
+        if (!evalRes.quotes.length) {
+          tdQuotes.innerHTML = '<span class="msg">Sin precios</span>';
+        } else {
+          evalRes.quotes.forEach((q) => {
+            const isBest = q.vendor === evalRes.bestVendor && Math.abs(q.mxnUnit - evalRes.bestUnitMxn) < 0.0001;
+            const span = document.createElement("span");
+            span.className = "vendor-chip" + (isBest ? " winner" : "");
+            const origLabel = q.currency === "USD"
+              ? `${q.vendor}: USD $${q.rawPrice.toFixed(2)} (${formatMXN(q.mxnUnit)})`
+              : `${q.vendor}: ${formatMXN(q.mxnUnit)}`;
+            span.textContent = origLabel;
+            tdQuotes.appendChild(span);
+          });
+        }
+
+        const tdBestVendor = document.createElement("td");
+        tdBestVendor.innerHTML = `<span class="best-pill">${escapeHtml(evalRes.bestVendor)}</span>`;
+
+        const tdBestUnit = document.createElement("td");
+        tdBestUnit.textContent = formatMXN(evalRes.bestUnitMxn);
+
+        const tdBestTotal = document.createElement("td");
+        tdBestTotal.innerHTML = `<strong>${formatMXN(evalRes.bestTotalMxn)}</strong>`;
+
+        const tdAct = document.createElement("td");
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "danger";
+        delBtn.textContent = "Eliminar";
+        delBtn.onclick = async () => {
+          state.items.splice(idx, 1);
+          renderAll();
+          await pushStateToSupabase();
+        };
+        tdAct.appendChild(delBtn);
+
+        tr.append(tdName, tdQty, tdQuotes, tdBestVendor, tdBestUnit, tdBestTotal, tdAct);
+        tbody.appendChild(tr);
+      });
+
+      document.getElementById("sumItems").textContent = String(state.items.length);
+      document.getElementById("sumBestTotal").textContent = formatMXN(totalBest);
+      document.getElementById("sumSavings").textContent = formatMXN(Math.max(0, totalWorst - totalBest));
+    }
+
+    function renderAll() {
+      renderPdfList();
+      renderPdfComparison();
+      renderCatalog();
+      renderDeliveryMonitor();
+    }
+
+    async function pullStateFromSupabase() {
+      const cfg = getSbConfig();
+      const url = `${cfg.url}/rest/v1/main?id=eq.${encodeURIComponent(ROW_ID)}&select=id,data,updated_at`;
+      const res = await fetch(url, {
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${cfg.anonKey}`
+        }
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const rows = await res.json();
+      if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
+        const d = rows[0].data;
+        state.items = Array.isArray(d.items) ? d.items : [];
+        state.deliveries = d.deliveries && typeof d.deliveries === "object"
+          ? d.deliveries
+          : { folio: "", receiverName: "", signature: "", photoData: "", rows: {}, updatedAt: "" };
+        state.receptions = d.receptions && typeof d.receptions === "object" ? d.receptions : {};
+        state.pdfs = Array.isArray(d.pdfs) ? d.pdfs : [];
+        state.pdfComparisons = Array.isArray(d.pdfComparisons) ? d.pdfComparisons : [];
+        if (typeof d.usdToMxn === "number" && d.usdToMxn > 0) {
+          state.usdToMxn = d.usdToMxn;
+          document.getElementById("usdRateInput").value = Number(d.usdToMxn).toFixed(4);
+        }
+      }
+      setSyncBadge(true, "Sincronizado");
+      renderAll();
+    }
+
+    async function pushStateToSupabase() {
+      const cfg = getSbConfig();
+      const payload = {
+        id: ROW_ID,
+        data: {
+          items: state.items,
+          deliveries: state.deliveries,
+          receptions: state.receptions,
+          usdToMxn: getEffectiveRate(),
+          pdfs: state.pdfs.map((p) => ({
+            id: p.id,
+            vendor: p.vendor,
+            name: p.name,
+            size: p.size,
+            uploadedAt: p.uploadedAt
+          })),
+          pdfComparisons: state.pdfComparisons
+        },
+        updated_at: new Date().toISOString()
+      };
+
+      const res = await fetch(`${cfg.url}/rest/v1/main?on_conflict=id`, {
+        method: "POST",
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${cfg.anonKey}`,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=representation"
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setSyncBadge(true, "Guardado en nube");
+    }
+
+    document.getElementById("itemName").addEventListener("input", updateLiveThumbnail);
+    document.getElementById("btnAddQuoteRow").addEventListener("click", () => createQuoteRow("Arlux", "", "MXN"));
+    document.getElementById("btnClearForm").addEventListener("click", () => {
+      document.getElementById("itemName").value = "";
+      document.getElementById("itemQty").value = "1";
+      document.getElementById("itemUnit").value = "pza";
+      document.getElementById("adminMsg").textContent = "";
+      resetQuoteRows();
+      updateLiveThumbnail();
+    });
+
+    document.getElementById("btnSaveItem").addEventListener("click", async () => {
+      const name = document.getElementById("itemName").value.trim();
+      const qty = Math.max(1, Number(document.getElementById("itemQty").value) || 1);
+      const unit = document.getElementById("itemUnit").value.trim() || "pza";
+      const msgEl = document.getElementById("adminMsg");
+
+      if (!name) {
+        msgEl.textContent = "Escribe el nombre o concepto del material.";
+        return;
+      }
+
+      const quotes = [];
+      document.querySelectorAll("#quoteRowsContainer .quote-row").forEach((row) => {
+        const vendor = row.querySelector(".q-vendor")?.value || "Proveedor";
+        const price = Number(row.querySelector(".q-price")?.value);
+        const currency = row.querySelector(".q-curr")?.value || "MXN";
+        if (Number.isFinite(price) && price > 0) {
+          quotes.push({ vendor, price, currency });
+        }
+      });
+
+      const newItem = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        qty,
+        unit,
+        quotes,
+        imageUrl: generateAutoMaterialImage(name)
+      };
+
+      state.items.push(newItem);
+      renderAll();
+      renderPdfComparison();
+
+      try {
+        await pushStateToSupabase();
+        msgEl.textContent = `Material "${name}" guardado y sincronizado.`;
+      } catch (err) {
+        setSyncBadge(false, "Error al guardar");
+        msgEl.textContent = `Guardado local; error al subir a nube: ${err.message}`;
+      }
+    });
+
+    document.getElementById("pdfInput").addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const vendor = getSelectedPdfVendor();
+
+      for (const file of files) {
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        uploadedPdfFiles.set(id, file);
+        const url = URL.createObjectURL(file);
+        pdfObjectUrls.set(id, url);
+
+        state.pdfs.push({
+          id,
+          vendor,
+          name: file.name,
+          size: file.size,
+          uploadedAt: new Date().toISOString()
+        });
+      }
+
+      renderPdfList();
+      try {
+        await pushStateToSupabase();
+      } catch (_) {}
+    });
+
+    document.getElementById("btnExtractComparePdfs").addEventListener("click", async () => {
+      const statusEl = document.getElementById("pdfCompareStatus");
+      if (!state.pdfs.length) {
+        statusEl.textContent = "Primero selecciona o sube al menos un PDF de cotización.";
+        return;
+      }
+
+      statusEl.textContent = "Analizando PDFs, emparejando materiales y comparando precios...";
+      let addedCount = 0;
+
+      for (const pdfMeta of state.pdfs) {
+        const fileObj = uploadedPdfFiles.get(pdfMeta.id);
+        if (!fileObj) continue;
+        try {
+          const text = await extractTextFromPdfFile(fileObj);
+          const parsed = parseLinesToComparison(text, pdfMeta.vendor);
+          for (const p of parsed) {
+            p.matchedItemName = findBestCatalogMatch(p.conceptPdf);
+            state.pdfComparisons.push(p);
+            addedCount++;
+          }
+        } catch (err) {
+          console.error("Error leyendo PDF:", pdfMeta.name, err);
+        }
+      }
+
+      autoMatchComparisonRows();
+      renderPdfComparison();
+      statusEl.textContent = addedCount > 0
+        ? `Se extrajeron ${addedCount} concepto(s) y se emparejaron automáticamente entre empresas. Usa "Generar PDF de compra óptima" para descargar tu guía.`
+        : "No se detectaron conceptos con precio automático en el PDF.";
+
+      try {
+        await pushStateToSupabase();
+      } catch (_) {}
+    });
+
+    document.getElementById("btnExportBestPdf").addEventListener("click", exportBestPurchasePdf);
+
+    document.getElementById("btnAddManualCompareRow").addEventListener("click", async () => {
+      state.pdfComparisons.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        vendor: getSelectedPdfVendor(),
+        conceptPdf: "",
+        matchedItemName: state.items[0]?.name || "",
+        qty: 1,
+        priceUnitMxn: 0
+      });
+      renderPdfComparison();
+      document.getElementById("pdfCompareStatus").textContent = "Fila manual agregada.";
+      try {
+        await pushStateToSupabase();
+      } catch (_) {}
+    });
+
+    document.getElementById("btnClearCompareRows").addEventListener("click", async () => {
+      state.pdfComparisons = [];
+      renderPdfComparison();
+      document.getElementById("pdfCompareStatus").textContent = "Tabla comparativa limpiada.";
+      try {
+        await pushStateToSupabase();
+      } catch (_) {}
+    });
+
+    document.getElementById("usdRateInput").addEventListener("input", () => {
+      state.usdToMxn = getEffectiveRate();
+      renderCatalog();
+    });
+
+    document.getElementById("btnFetchUsd").addEventListener("click", () => fetchUsdToMxn(true));
+
+    document.getElementById("btnSyncNow").addEventListener("click", async () => {
+      try {
+        await pullStateFromSupabase();
+      } catch (err) {
+        setSyncBadge(false, "Sin conexión");
+        alert("No se pudo sincronizar con Supabase: " + err.message);
+      }
+    });
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("sw.js").catch(() => {});
+      });
+    }
+
+    resetQuoteRows();
+    updateLiveThumbnail();
+    fetchUsdToMxn(false);
+    pullStateFromSupabase().catch(() => {
+      setSyncBadge(false, "Modo local");
+      renderAll();
+    });
+  </script>
+</body>
+</html>
