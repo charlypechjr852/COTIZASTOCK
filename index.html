@@ -273,7 +273,7 @@
   <div class="container">
     <header>
       <div>
-        <h1>CotizaStock — Panel Admin <span style="font-size:0.75rem;color:#38bdf8;">v2.5</span></h1>
+        <h1>CotizaStock — Panel Admin <span style="font-size:0.75rem;color:#38bdf8;">v2.6</span></h1>
         <p>Comparador de cotizaciones PDF entre proveedores y monitoreo de entregas</p>
       </div>
       <div class="header-actions">
@@ -714,11 +714,42 @@
       return s;
     }
 
-    function extractQuantity(lineText, orderedTokens) {
+    function findCantColumnX(lines) {
+      for (const ln of lines) {
+        const cantTok = ln.tokens.find((t) => /^(cant\.?|cantidad)$/i.test(t.str.trim()));
+        const hasDesc = /\bdescripci[oó]n\b/i.test(ln.text);
+        const hasCode = /\bc[oó]digo\b/i.test(ln.text);
+        const hasUnit = /\bu\.?m\.?|umd\b/i.test(ln.text);
+        if (cantTok && (hasDesc || hasCode || hasUnit)) {
+          return { headerY: ln.y, cantX: cantTok.x };
+        }
+      }
+      return null;
+    }
+
+    function extractQuantity(lineText, orderedTokens, cantColX = null) {
+      if (typeof cantColX === "number" && Array.isArray(orderedTokens) && orderedTokens.length) {
+        const candidates = orderedTokens
+          .map((t) => {
+            const clean = t.str.replace(/,/g, "").trim();
+            const isNum = /^\d{1,5}(?:\.\d{1,2})?$/.test(clean);
+            return {
+              val: isNum ? Number(clean) : NaN,
+              x: t.x,
+              dist: Math.abs(t.x - cantColX)
+            };
+          })
+          .filter((c) => Number.isFinite(c.val) && c.val > 0 && c.val < 100000 && c.dist <= 38)
+          .sort((a, b) => a.dist - b.dist);
+
+        if (candidates.length) {
+          return candidates[0].val;
+        }
+      }
+
       const cleanLine = String(lineText || "").trim();
       const beforeFirstPriceOrDisc = cleanLine.split(/(?:\$\s*\d|\b\d{1,2}\s*%)/)[0] || cleanLine;
 
-      // Buscar decimales de cantidad antes de la zona de precio/descuento evitando medidas
       const decMatches = Array.from(beforeFirstPriceOrDisc.matchAll(/(?<![a-zA-Z0-9./-])(\d{1,5}\.\d{1,2})(?![a-zA-Z0-9./-])/g))
         .map((m) => {
           const idx = m.index ?? 0;
@@ -742,22 +773,20 @@
           ? Math.min(...priceTokens.map((t) => t.x))
           : Infinity;
 
-        for (let i = orderedTokens.length - 1; i >= 0; i--) {
-          const tok = orderedTokens[i];
-          if (tok.x >= firstPriceX - 2) continue;
-          const clean = tok.str.replace(/,/g, "").trim();
-          if (!/^\d{1,5}(?:\.\d{1,2})?$/.test(clean)) continue;
+        const numTokens = orderedTokens
+          .filter((t) => t.x < firstPriceX - 2 && /^\d{1,5}(?:\.\d{1,2})?$/.test(t.str.replace(/,/g, "").trim()))
+          .filter((t, idx, arr) => {
+            const clean = t.str.replace(/,/g, "").trim();
+            const nextStr = orderedTokens[orderedTokens.indexOf(t) + 1]?.str.trim() || "";
+            const prevStr = orderedTokens[orderedTokens.indexOf(t) - 1]?.str.trim() || "";
+            if (/^(ml|mm|cm|m|mt|mts|awg|kv|kva|v|w|hz|l|lts|lt|oz|g|gr|%)$/i.test(nextStr)) return false;
+            if (/^(lata|bote|bolsa|carrete|rollo|caja|tramo|pza|pz|um|umd|calibre|#)$/i.test(prevStr)) return false;
+            const isFirstConsecutive = idx === 0 && arr.length > 1 && Number(clean) <= 30;
+            return !isFirstConsecutive;
+          });
 
-          const nextTok = orderedTokens[i + 1] ? orderedTokens[i + 1].str.trim() : "";
-          const prevTok = orderedTokens[i - 1] ? orderedTokens[i - 1].str.trim() : "";
-
-          if (/^(ml|mm|cm|m|mt|mts|awg|kv|kva|v|w|hz|l|lts|lt|oz|g|gr|%)$/i.test(nextTok)) continue;
-          if (/^(lata|bote|bolsa|carrete|rollo|caja|tramo|pza|pz|um|umd|calibre|#)$/i.test(prevTok)) continue;
-
-          const numVal = Number(clean);
-          if (Number.isFinite(numVal) && numVal > 0 && numVal <= 100000) {
-            return numVal;
-          }
+        if (numTokens.length) {
+          return Number(numTokens[0].str.replace(/,/g, "").trim());
         }
       }
 
@@ -811,6 +840,8 @@
           const text = ordered.map((t) => t.str).join(" ").replace(/\s{2,}/g, " ").trim();
           return { y: b.y, tokens: ordered, text };
         });
+
+        const cantInfo = findCantColumnX(lines);
 
         let headerY = null;
         for (const ln of lines) {
@@ -867,7 +898,11 @@
             : blk.lines.flatMap((l) => l.tokens);
 
           const nearbyText = nearbyTokens.map((t) => t.str).join(" ");
-          const qty = extractQuantity(`${firstLineText} ${nearbyText}`, nearbyTokens);
+          const qty = extractQuantity(
+            `${firstLineText} ${nearbyText}`,
+            nearbyTokens,
+            cantInfo ? cantInfo.cantX : null
+          );
 
           let unitPrice = priceMatches[priceMatches.length - 1];
           if (priceMatches.length >= 2) {
