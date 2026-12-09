@@ -74,9 +74,8 @@
       gap: 14px;
     }
 
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
     label { display: block; font-size: 0.88rem; color: var(--muted); margin-bottom: 6px; }
-    input[type="text"], input[type="number"], select {
+    input[type="text"] {
       width: 100%;
       background: var(--panel-2);
       border: 1px solid var(--border);
@@ -85,19 +84,8 @@
       border-radius: 8px;
       font-size: 0.92rem;
     }
-    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    input[type="text"]:focus { outline: none; border-color: var(--accent); }
     input[type="checkbox"] { width: 18px; height: 18px; accent-color: #2563eb; cursor: pointer; }
-
-    .item-cell { display: flex; align-items: center; gap: 10px; }
-    .item-thumb {
-      width: 52px;
-      height: 52px;
-      border-radius: 8px;
-      object-fit: cover;
-      border: 1px solid var(--border);
-      flex-shrink: 0;
-      background: #0f172a;
-    }
 
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
@@ -127,7 +115,7 @@
     <header>
       <div>
         <h1>CotizaStock — Recepción de Material</h1>
-        <p>Módulo operativo independiente para validar ingreso y estado del material</p>
+        <p>Módulo operativo independiente para validar ingreso y estado físico en sitio</p>
       </div>
       <div class="header-actions">
         <span id="syncBadge" class="badge-warn">Sincronizando...</span>
@@ -136,15 +124,9 @@
     </header>
 
     <section class="card">
-      <div class="grid-2">
-        <div>
-          <label for="recLocationInput">Obra / almacén / referencia</label>
-          <input id="recLocationInput" type="text" placeholder="Ej. Almacén Mérida / Frente Norte" />
-        </div>
-        <div>
-          <label for="recPersonInput">Encargado que recibe</label>
-          <input id="recPersonInput" type="text" placeholder="Nombre de quien registra la recepción" />
-        </div>
+      <div>
+        <label for="obraInput">Obra / almacén / referencia</label>
+        <input id="obraInput" type="text" placeholder="Ej. Almacén Mérida / Frente Norte" />
       </div>
 
       <div class="table-wrap">
@@ -152,22 +134,20 @@
           <thead>
             <tr>
               <th>Recibido</th>
-              <th>Imagen y concepto</th>
+              <th>Concepto</th>
               <th>Cant. Req.</th>
-              <th>Cant. Recibida</th>
-              <th>Estado</th>
-              <th>Observación</th>
+              <th>Estado / observación</th>
             </tr>
           </thead>
           <tbody id="recepcionBody">
-            <tr><td colspan="6" class="msg">Cargando materiales...</td></tr>
+            <tr><td colspan="4" class="msg">Cargando materiales...</td></tr>
           </tbody>
         </table>
       </div>
 
       <div class="footer-bar">
         <span id="recepcionMsg" class="msg"></span>
-        <button id="btnGuardarRecepcion" type="button">Guardar reporte de recepción</button>
+        <button id="btnGuardarRecepcion" type="button">Guardar recepción</button>
       </div>
     </section>
   </div>
@@ -180,84 +160,12 @@
 
     const state = {
       items: [],
-      deliveries: {},
-      receptions: { location: "", receivedBy: "", rows: {}, updatedAt: "" },
+      deliveries: { folio: "", receiverName: "", signature: "", photoData: "", rows: {}, updatedAt: "" },
+      receptions: { obra: "", rows: {}, updatedAt: "" },
       pdfs: [],
+      pdfComparisons: [],
       usdToMxn: 20.0
     };
-
-    function hashText(str) {
-      let h = 2166136261;
-      for (let i = 0; i < str.length; i++) {
-        h ^= str.charCodeAt(i);
-        h = Math.imul(h, 16777619);
-      }
-      return h >>> 0;
-    }
-
-    function detectCategory(name) {
-      const s = String(name || "").toLowerCase();
-      if (/(cable|calibre|awg|conductor|alambre|hilo)/.test(s)) return { tag: "CABLE", c1: "#1d4ed8", c2: "#0ea5e9" };
-      if (/(codo|conector|terminal|mufa|aislador|herraje|post)/.test(s)) return { tag: "HERRAJE", c1: "#047857", c2: "#10b981" };
-      if (/(interruptor|pastilla|breaker|tablas|tablero|fusible|cuchilla|transformador)/.test(s)) return { tag: "EQUIPO", c1: "#6d28d9", c2: "#a855f7" };
-      if (/(tubo|tuberia|tubería|conduit|pvc|poliducto|charola)/.test(s)) return { tag: "TUBERÍA", c1: "#b45309", c2: "#f59e0b" };
-      return { tag: "MATERIAL", c1: "#0f766e", c2: "#2563eb" };
-    }
-
-    function generateAutoMaterialImage(name) {
-      const cleanName = String(name || "Artículo").trim() || "Artículo";
-      const cat = detectCategory(cleanName);
-      const words = cleanName.split(/\s+/).filter(Boolean);
-      const initials = words.slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "MT";
-      const shortLabel = cleanName.slice(0, 14);
-      const angleRad = ((hashText(cleanName) % 360) * Math.PI) / 180;
-
-      const c = document.createElement("canvas");
-      c.width = 240;
-      c.height = 240;
-      const ctx2d = c.getContext("2d");
-
-      const x2 = 120 + Math.cos(angleRad) * 120;
-      const y2 = 120 + Math.sin(angleRad) * 120;
-      const grad = ctx2d.createLinearGradient(120 - (x2 - 120), 120 - (y2 - 120), x2, y2);
-      grad.addColorStop(0, cat.c1);
-      grad.addColorStop(1, cat.c2);
-
-      ctx2d.fillStyle = grad;
-      ctx2d.beginPath();
-      ctx2d.roundRect(0, 0, 240, 240, 28);
-      ctx2d.fill();
-
-      ctx2d.fillStyle = "rgba(11, 18, 32, 0.35)";
-      ctx2d.strokeStyle = "rgba(255, 255, 255, 0.25)";
-      ctx2d.lineWidth = 2;
-      ctx2d.beginPath();
-      ctx2d.roundRect(16, 16, 208, 208, 20);
-      ctx2d.fill();
-      ctx2d.stroke();
-
-      ctx2d.fillStyle = "#e2e8f0";
-      ctx2d.font = "700 18px system-ui, -apple-system, sans-serif";
-      ctx2d.textAlign = "center";
-      ctx2d.fillText(cat.tag, 120, 64);
-
-      ctx2d.fillStyle = "#ffffff";
-      ctx2d.font = "800 56px system-ui, -apple-system, sans-serif";
-      ctx2d.fillText(initials, 120, 134);
-
-      ctx2d.fillStyle = "#f8fafc";
-      ctx2d.font = "600 17px system-ui, -apple-system, sans-serif";
-      ctx2d.fillText(shortLabel, 120, 186);
-
-      return c.toDataURL("image/png");
-    }
-
-    function getItemImage(item) {
-      if (item && typeof item.imageUrl === "string" && item.imageUrl.startsWith("data:image/png")) {
-        return item.imageUrl;
-      }
-      return generateAutoMaterialImage(item && item.name ? item.name : "Material");
-    }
 
     function escapeHtml(str) {
       return String(str || "")
@@ -287,22 +195,20 @@
 
     function renderTabla() {
       const tbody = document.getElementById("recepcionBody");
-      const rec = state.receptions || {};
-      document.getElementById("recLocationInput").value = rec.location || "";
-      document.getElementById("recPersonInput").value = rec.receivedBy || "";
+      const rec = state.receptions && typeof state.receptions === "object" ? state.receptions : {};
+      document.getElementById("obraInput").value = rec.obra || "";
 
       if (!state.items.length) {
-        tbody.innerHTML = '<tr><td colspan="6" class="msg">No hay materiales registrados todavía.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4" class="msg">No hay materiales registrados todavía.</td></tr>';
         return;
       }
 
-      const savedRows = rec.rows || {};
+      const savedRows = rec.rows && typeof rec.rows === "object" ? rec.rows : {};
       tbody.innerHTML = "";
 
       state.items.forEach((item, idx) => {
         const key = getItemKey(item, idx);
-        const rowData = savedRows[key] || { received: false, qtyReceived: item.qty ?? 1, condition: "Completo", note: "" };
-        const autoImg = getItemImage(item);
+        const rowData = savedRows[key] || { received: false, note: "" };
 
         const tr = document.createElement("tr");
 
@@ -315,52 +221,29 @@
         tdChk.appendChild(chk);
 
         const tdName = document.createElement("td");
-        tdName.innerHTML = `<div class="item-cell"><img class="item-thumb" src="${autoImg}" alt="${escapeHtml(item.name || "Material")}" /><span>${escapeHtml(item.name || "Material")}</span></div>`;
+        const subVendor = item.vendor ? `<div class="msg">Proveedor: ${escapeHtml(item.vendor)}</div>` : "";
+        tdName.innerHTML = `<div><strong>${escapeHtml(item.name || "Material")}</strong>${subVendor}</div>`;
 
-        const tdReq = document.createElement("td");
-        tdReq.textContent = String(item.qty ?? 1);
-
-        const tdQtyRec = document.createElement("td");
-        const qtyInp = document.createElement("input");
-        qtyInp.type = "number";
-        qtyInp.min = "0";
-        qtyInp.step = "1";
-        qtyInp.value = String(rowData.qtyReceived ?? (item.qty ?? 1));
-        qtyInp.dataset.key = key;
-        qtyInp.className = "inp-cant-rec";
-        qtyInp.style.maxWidth = "95px";
-        tdQtyRec.appendChild(qtyInp);
-
-        const tdCond = document.createElement("td");
-        const sel = document.createElement("select");
-        sel.dataset.key = key;
-        sel.className = "sel-estado";
-        ["Completo", "Incompleto", "Dañado"].forEach((st) => {
-          const opt = document.createElement("option");
-          opt.value = st;
-          opt.textContent = st;
-          if (rowData.condition === st) opt.selected = true;
-          sel.appendChild(opt);
-        });
-        tdCond.appendChild(sel);
+        const tdQty = document.createElement("td");
+        tdQty.textContent = `${item.qty ?? 1} ${item.unit || "pza"}`;
 
         const tdNote = document.createElement("td");
-        const noteInp = document.createElement("input");
-        noteInp.type = "text";
-        noteInp.placeholder = "Observación...";
-        noteInp.value = rowData.note || "";
-        noteInp.dataset.key = key;
-        noteInp.className = "inp-nota-rec";
-        tdNote.appendChild(noteInp);
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.placeholder = "Observación de recepción...";
+        inp.value = rowData.note || "";
+        inp.dataset.key = key;
+        inp.className = "inp-rec-nota";
+        tdNote.appendChild(inp);
 
-        tr.append(tdChk, tdName, tdReq, tdQtyRec, tdCond, tdNote);
+        tr.append(tdChk, tdName, tdQty, tdNote);
         tbody.appendChild(tr);
       });
     }
 
     async function pullFromSupabase() {
       const cfg = getSbConfig();
-      const endpoint = `${cfg.url}/rest/v1/cotizastock_sync?id=eq.${encodeURIComponent(ROW_ID)}&select=id,payload,updated_at`;
+      const endpoint = `${cfg.url}/rest/v1/main?id=eq.${encodeURIComponent(ROW_ID)}&select=id,data,updated_at`;
       const res = await fetch(endpoint, {
         headers: {
           apikey: cfg.anonKey,
@@ -369,22 +252,20 @@
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const rows = await res.json();
-      if (Array.isArray(rows) && rows.length > 0 && rows[0].payload) {
-        const p = rows[0].payload;
-        state.items = Array.isArray(p.items)
-          ? p.items.map((it) => ({ ...it, imageUrl: getItemImage(it) }))
-          : [];
-        state.deliveries = p.deliveries && typeof p.deliveries === "object" ? p.deliveries : {};
-        state.receptions = p.receptions && typeof p.receptions === "object"
+      if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
+        const d = rows[0].data;
+        state.items = Array.isArray(d.items) ? d.items : [];
+        state.deliveries = d.deliveries && typeof d.deliveries === "object" ? d.deliveries : state.deliveries;
+        state.receptions = d.receptions && typeof d.receptions === "object"
           ? {
-              location: p.receptions.location || "",
-              receivedBy: p.receptions.receivedBy || "",
-              rows: p.receptions.rows || {},
-              updatedAt: p.receptions.updatedAt || ""
+              obra: d.receptions.obra || "",
+              rows: d.receptions.rows || {},
+              updatedAt: d.receptions.updatedAt || ""
             }
-          : { location: "", receivedBy: "", rows: {}, updatedAt: "" };
-        state.pdfs = Array.isArray(p.pdfs) ? p.pdfs : [];
-        if (typeof p.usdToMxn === "number") state.usdToMxn = p.usdToMxn;
+          : { obra: "", rows: {}, updatedAt: "" };
+        state.pdfs = Array.isArray(d.pdfs) ? d.pdfs : [];
+        state.pdfComparisons = Array.isArray(d.pdfComparisons) ? d.pdfComparisons : [];
+        if (typeof d.usdToMxn === "number") state.usdToMxn = d.usdToMxn;
       }
       renderTabla();
       setSyncBadge(true, "Sincronizado");
@@ -392,15 +273,16 @@
 
     async function pushToSupabase() {
       const cfg = getSbConfig();
-      const payload = {
-        items: state.items.map((it) => ({ ...it, imageUrl: getItemImage(it) })),
+      const data = {
+        items: state.items,
         deliveries: state.deliveries,
         receptions: state.receptions,
         pdfs: state.pdfs,
+        pdfComparisons: state.pdfComparisons,
         usdToMxn: state.usdToMxn
       };
 
-      const endpoint = `${cfg.url}/rest/v1/cotizastock_sync?on_conflict=id`;
+      const endpoint = `${cfg.url}/rest/v1/main?on_conflict=id`;
       const res = await fetch(endpoint, {
         method: "POST",
         headers: {
@@ -411,7 +293,7 @@
         },
         body: JSON.stringify([{
           id: ROW_ID,
-          payload,
+          data,
           updated_at: new Date().toISOString()
         }])
       });
@@ -424,26 +306,20 @@
 
     document.getElementById("btnGuardarRecepcion").addEventListener("click", async () => {
       const msgEl = document.getElementById("recepcionMsg");
-      const location = document.getElementById("recLocationInput").value.trim();
-      const receivedBy = document.getElementById("recPersonInput").value.trim();
+      const obra = document.getElementById("obraInput").value.trim();
       const rowsMap = {};
 
       document.querySelectorAll(".chk-recibido").forEach((chk) => {
         const key = chk.dataset.key;
-        const qtyEl = document.querySelector(`.inp-cant-rec[data-key="${CSS.escape(key)}"]`);
-        const condEl = document.querySelector(`.sel-estado[data-key="${CSS.escape(key)}"]`);
-        const noteEl = document.querySelector(`.inp-nota-rec[data-key="${CSS.escape(key)}"]`);
+        const noteEl = document.querySelector(`.inp-rec-nota[data-key="${CSS.escape(key)}"]`);
         rowsMap[key] = {
           received: chk.checked,
-          qtyReceived: Number(qtyEl ? qtyEl.value : 0) || 0,
-          condition: condEl ? condEl.value : "Completo",
           note: noteEl ? noteEl.value.trim() : ""
         };
       });
 
       state.receptions = {
-        location,
-        receivedBy,
+        obra,
         rows: rowsMap,
         updatedAt: new Date().toISOString()
       };
@@ -451,7 +327,7 @@
       try {
         setSyncBadge(false, "Guardando...");
         await pushToSupabase();
-        msgEl.textContent = "Reporte de recepción guardado y sincronizado.";
+        msgEl.textContent = "Recepción guardada en la nube.";
       } catch (err) {
         setSyncBadge(false, "Error");
         msgEl.textContent = `Error al guardar: ${err.message}`;
