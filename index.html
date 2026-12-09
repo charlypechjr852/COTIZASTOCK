@@ -105,18 +105,9 @@
     .row-fx { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
     .row-fx > div { flex: 1 1 150px; }
 
-    .auto-img-preview {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-    }
-    .auto-img-preview img, .item-thumb {
-      width: 56px;
-      height: 56px;
+    .item-thumb {
+      width: 44px;
+      height: 44px;
       border-radius: 8px;
       object-fit: cover;
       border: 1px solid var(--border);
@@ -163,23 +154,8 @@
     .pdf-meta { color: var(--muted); font-size: 0.78rem; }
     .pdf-actions { display: flex; gap: 6px; flex-shrink: 0; }
 
-    .quotes-box {
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .quote-row {
-      display: grid;
-      grid-template-columns: 1.4fr 1fr 0.75fr auto;
-      gap: 8px;
-      align-items: center;
-    }
     @media (max-width: 680px) {
-      .quote-row, .row-2 { grid-template-columns: 1fr; }
+      .row-2 { grid-template-columns: 1fr; }
     }
 
     .table-wrap { overflow-x: auto; }
@@ -297,8 +273,8 @@
   <div class="container">
     <header>
       <div>
-        <h1>CotizaStock — Panel Admin <span style="font-size:0.75rem;color:#38bdf8;">v2.4</span></h1>
-        <p>Comparador de proveedores (USD / MXN), PDFs, imágenes PNG automáticas y monitoreo de entregas</p>
+        <h1>CotizaStock — Panel Admin <span style="font-size:0.75rem;color:#38bdf8;">v2.5</span></h1>
+        <p>Comparador de cotizaciones PDF entre proveedores y monitoreo de entregas</p>
       </div>
       <div class="header-actions">
         <span id="syncBadge" class="badge-warn">Conectando...</span>
@@ -323,87 +299,43 @@
 
     <div class="grid-2">
       <section class="card">
-        <h2>Agregar material y cotizaciones de empresas</h2>
-        <div>
-          <label for="itemName">Concepto o material</label>
-          <input id="itemName" type="text" placeholder="Ej. Codo OCC 15kV 200A 1/0 AWG" />
-        </div>
-
-        <div class="auto-img-preview">
-          <img id="liveItemThumb" alt="Vista previa automática del material" />
-          <div>
-            <strong style="font-size:0.88rem;">Imagen PNG generada automáticamente</strong>
-            <div id="liveItemThumbCaption" class="msg">Se crea sola según el nombre del artículo, sin intervención manual.</div>
-          </div>
-        </div>
-
+        <h2>PDFs de cotizaciones de empresas</h2>
+        <p class="sub">Elige la empresa y sube su PDF. Puedes subir varios PDFs de distintas empresas y analizarlos juntos.</p>
         <div class="row-2">
           <div>
-            <label for="itemQty">Cantidad requerida</label>
-            <input id="itemQty" type="number" min="1" step="1" value="1" />
+            <label for="pdfVendorSelect">Empresa de la cotización</label>
+            <select id="pdfVendorSelect">
+              <option value="Arlux">Arlux</option>
+              <option value="AME">AME</option>
+              <option value="AEI">AEI</option>
+              <option value="Dies">Dies</option>
+              <option value="Casver">Casver</option>
+              <option value="Centrifugados">Centrifugados</option>
+              <option value="Otra">Otra</option>
+            </select>
           </div>
           <div>
-            <label for="itemUnit">Unidad</label>
-            <input id="itemUnit" type="text" value="pza" placeholder="pza, m, lote..." />
+            <label for="pdfCustomVendor">Nombre si eliges "Otra"</label>
+            <input id="pdfCustomVendor" type="text" placeholder="Ej. Proveedor Local" />
           </div>
         </div>
-
-        <div class="quotes-box">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <strong style="font-size:0.9rem;">Cotizaciones por empresa</strong>
-            <button id="btnAddQuoteRow" class="secondary" type="button">+ Agregar empresa</button>
-          </div>
-          <div id="quoteRowsContainer" style="display:flex; flex-direction:column; gap:8px;"></div>
-          <span class="msg">El sistema convierte USD a MXN con el tipo de cambio actual y marca el proveedor más barato.</span>
+        <div>
+          <label for="pdfInput">Seleccionar PDF(s) (uno o varios)</label>
+          <input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple />
         </div>
-
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <button id="btnSaveItem" type="button">Guardar y subir a nube</button>
-          <button id="btnClearForm" class="secondary" type="button">Limpiar formulario</button>
+        <div id="pdfList" class="pdf-list">
+          <span class="msg">Sin PDFs cargados aún.</span>
         </div>
-        <div id="adminMsg" class="msg"></div>
       </section>
 
-      <div style="display:flex; flex-direction:column; gap:18px;">
-        <section class="card">
-          <h2>PDFs de cotizaciones de empresas</h2>
-          <p class="sub">Elige la empresa y sube su PDF. Puedes subir varios PDFs de distintas empresas y analizarlos juntos.</p>
-          <div class="row-2">
-            <div>
-              <label for="pdfVendorSelect">Empresa de la cotización</label>
-              <select id="pdfVendorSelect">
-                <option value="Arlux">Arlux</option>
-                <option value="AME">AME</option>
-                <option value="AEI">AEI</option>
-                <option value="Dies">Dies</option>
-                <option value="Casver">Casver</option>
-                <option value="Centrifugados">Centrifugados</option>
-                <option value="Otra">Otra</option>
-              </select>
-            </div>
-            <div>
-              <label for="pdfCustomVendor">Nombre si eliges "Otra"</label>
-              <input id="pdfCustomVendor" type="text" placeholder="Ej. Proveedor Local" />
-            </div>
-          </div>
-          <div>
-            <label for="pdfInput">Seleccionar PDF(s) (uno o varios)</label>
-            <input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple />
-          </div>
-          <div id="pdfList" class="pdf-list">
-            <span class="msg">Sin PDFs cargados aún.</span>
-          </div>
-        </section>
-
-        <section class="card">
-          <h2>Accesos de roles (misma carpeta)</h2>
-          <p class="sub">Comparte cada enlace según el área de trabajo:</p>
-          <ul class="links">
-            <li><a href="entrega.html">Checklist de Entrega a Distribuidores</a></li>
-            <li><a href="recepcion.html">Checklist de Recepción de Material</a></li>
-          </ul>
-        </section>
-      </div>
+      <section class="card">
+        <h2>Accesos de roles (misma carpeta)</h2>
+        <p class="sub">Comparte cada enlace según el área de trabajo:</p>
+        <ul class="links">
+          <li><a href="entrega.html">Checklist de Entrega a Distribuidores</a></li>
+          <li><a href="recepcion.html">Checklist de Recepción de Material</a></li>
+        </ul>
+      </section>
     </div>
 
     <section class="card" id="pdfComparisonSection">
@@ -526,7 +458,6 @@
     const ROW_ID = "main";
     const CFG_KEY = "cotizastock_sb_cfg_v1";
     const FX_CACHE_KEY = "cotizastock_usd_mxn_v1";
-    const DEFAULT_VENDORS = ["Arlux", "AME", "AEI", "Dies", "Casver", "Centrifugados"];
 
     const state = {
       items: [],
@@ -550,91 +481,8 @@
         .replace(/"/g, "&quot;");
     }
 
-    function hashText(str) {
-      let h = 2166136261;
-      for (let i = 0; i < str.length; i++) {
-        h ^= str.charCodeAt(i);
-        h = Math.imul(h, 16777619);
-      }
-      return h >>> 0;
-    }
-
-    function detectCategory(name) {
-      const s = String(name || "").toLowerCase();
-      if (/(cable|calibre|awg|conductor|alambre|hilo)/.test(s)) return { tag: "CABLE", c1: "#1d4ed8", c2: "#0ea5e9" };
-      if (/(codo|conector|terminal|mufa|aislador|herraje|post|varilla|quinta)/.test(s)) return { tag: "HERRAJE", c1: "#047857", c2: "#10b981" };
-      if (/(interruptor|pastilla|breaker|tablas|tablero|fusible|cuchilla|transformador)/.test(s)) return { tag: "EQUIPO", c1: "#6d28d9", c2: "#a855f7" };
-      if (/(tubo|tuberia|tubería|conduit|pvc|poliducto|charola)/.test(s)) return { tag: "TUBERÍA", c1: "#b45309", c2: "#f59e0b" };
-      return { tag: "MATERIAL", c1: "#0f766e", c2: "#2563eb" };
-    }
-
-    function generateAutoMaterialImage(name) {
-      const cleanName = String(name || "Artículo").trim() || "Artículo";
-      const cat = detectCategory(cleanName);
-      const words = cleanName.split(/\s+/).filter(Boolean);
-      const initials = words.slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "MT";
-      const shortLabel = cleanName.slice(0, 14);
-      const angleRad = ((hashText(cleanName) % 360) * Math.PI) / 180;
-
-      const c = document.createElement("canvas");
-      c.width = 240;
-      c.height = 240;
-      const ctx2d = c.getContext("2d");
-
-      const x2 = 120 + Math.cos(angleRad) * 120;
-      const y2 = 120 + Math.sin(angleRad) * 120;
-      const grad = ctx2d.createLinearGradient(120 - (x2 - 120), 120 - (y2 - 120), x2, y2);
-      grad.addColorStop(0, cat.c1);
-      grad.addColorStop(1, cat.c2);
-
-      ctx2d.fillStyle = grad;
-      ctx2d.beginPath();
-      ctx2d.roundRect(0, 0, 240, 240, 28);
-      ctx2d.fill();
-
-      ctx2d.fillStyle = "rgba(11, 18, 32, 0.35)";
-      ctx2d.strokeStyle = "rgba(255, 255, 255, 0.25)";
-      ctx2d.lineWidth = 2;
-      ctx2d.beginPath();
-      ctx2d.roundRect(16, 16, 208, 208, 20);
-      ctx2d.fill();
-      ctx2d.stroke();
-
-      ctx2d.fillStyle = "#e2e8f0";
-      ctx2d.font = "700 18px system-ui, -apple-system, sans-serif";
-      ctx2d.textAlign = "center";
-      ctx2d.fillText(cat.tag, 120, 64);
-
-      ctx2d.fillStyle = "#ffffff";
-      ctx2d.font = "800 56px system-ui, -apple-system, sans-serif";
-      ctx2d.fillText(initials, 120, 134);
-
-      ctx2d.fillStyle = "#f8fafc";
-      ctx2d.font = "600 17px system-ui, -apple-system, sans-serif";
-      ctx2d.fillText(shortLabel, 120, 186);
-
-      return c.toDataURL("image/png");
-    }
-
-    function getItemImage(item) {
-      if (item && typeof item.imageUrl === "string" && item.imageUrl.startsWith("data:image/png")) {
-        return item.imageUrl;
-      }
-      return generateAutoMaterialImage(item && item.name ? item.name : "Material");
-    }
-
     function getItemKey(item, idx) {
       return String(item.id ?? `${item.name}_${idx}`);
-    }
-
-    function updateLiveThumbnail() {
-      const val = document.getElementById("itemName").value;
-      const thumb = document.getElementById("liveItemThumb");
-      const cap = document.getElementById("liveItemThumbCaption");
-      thumb.src = generateAutoMaterialImage(val);
-      cap.textContent = val.trim()
-        ? `Imagen PNG automática generada para "${val.trim()}".`
-        : "Se crea sola según el nombre del artículo, sin intervención manual.";
     }
 
     function getSbConfig() {
@@ -709,61 +557,6 @@
       } catch (err) {
         fxStatus.textContent = `Sin conexión al tipo de cambio automático; usando $${getEffectiveRate().toFixed(4)} MXN (editable).`;
       }
-    }
-
-    function createQuoteRow(vendor = "Arlux", price = "", currency = "MXN") {
-      const container = document.getElementById("quoteRowsContainer");
-      const row = document.createElement("div");
-      row.className = "quote-row";
-
-      const vendorSelect = document.createElement("select");
-      vendorSelect.className = "q-vendor";
-      DEFAULT_VENDORS.forEach((v) => {
-        const opt = document.createElement("option");
-        opt.value = v;
-        opt.textContent = v;
-        if (v === vendor) opt.selected = true;
-        vendorSelect.appendChild(opt);
-      });
-
-      const priceInput = document.createElement("input");
-      priceInput.type = "number";
-      priceInput.step = "0.01";
-      priceInput.min = "0";
-      priceInput.placeholder = "Precio unitario";
-      priceInput.className = "q-price";
-      priceInput.value = price;
-
-      const currSelect = document.createElement("select");
-      currSelect.className = "q-curr";
-      ["MXN", "USD"].forEach((c) => {
-        const opt = document.createElement("option");
-        opt.value = c;
-        opt.textContent = c;
-        if (c === currency) opt.selected = true;
-        currSelect.appendChild(opt);
-      });
-
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "danger";
-      delBtn.textContent = "Quitar";
-      delBtn.onclick = () => {
-        if (container.children.length > 1) row.remove();
-      };
-
-      row.appendChild(vendorSelect);
-      row.appendChild(priceInput);
-      row.appendChild(currSelect);
-      row.appendChild(delBtn);
-      container.appendChild(row);
-    }
-
-    function resetQuoteRows() {
-      const container = document.getElementById("quoteRowsContainer");
-      container.innerHTML = "";
-      createQuoteRow("Arlux", "", "MXN");
-      createQuoteRow("AME", "", "MXN");
     }
 
     function evaluateItemQuotes(item, rate) {
@@ -921,30 +714,26 @@
       return s;
     }
 
-    // Extracción robusta de CANT:
-    // 1) Busca primero números decimales con 2 decimales (ej. 4.00, 12.00, 48.00, 8.00, 1.00)
-    //    que aparezcan en la línea antes de los precios/porcentajes de descuento.
-    // 2) Si no hay decimal de cantidad (ej. cotizaciones como AME con enteros 4, 1, 3, 16),
-    //    busca el número de cantidad antes del precio evitando medidas dimensionales.
     function extractQuantity(lineText, orderedTokens) {
       const cleanLine = String(lineText || "").trim();
-
-      // Caso 1: Formato tipo Arlux con CANT en decimal (4.00, 12.00, 48.00, 8.00, 1.00)
-      // antes del primer precio con $ o antes de "15 %" / precio unitario
       const beforeFirstPriceOrDisc = cleanLine.split(/(?:\$\s*\d|\b\d{1,2}\s*%)/)[0] || cleanLine;
-      const decMatches = Array.from(beforeFirstPriceOrDisc.matchAll(/\b(\d{1,5})\.(\d{2})\b/g))
-        .map((m) => ({
-          val: Number(`${m[1]}.${m[2]}`),
-          index: m.index ?? 0
-        }))
-        .filter((x) => Number.isFinite(x.val) && x.val > 0 && x.val < 100000);
+
+      // Buscar decimales de cantidad antes de la zona de precio/descuento evitando medidas
+      const decMatches = Array.from(beforeFirstPriceOrDisc.matchAll(/(?<![a-zA-Z0-9./-])(\d{1,5}\.\d{1,2})(?![a-zA-Z0-9./-])/g))
+        .map((m) => {
+          const idx = m.index ?? 0;
+          const after = beforeFirstPriceOrDisc.slice(idx + m[0].length, idx + m[0].length + 8).toLowerCase();
+          const before = beforeFirstPriceOrDisc.slice(Math.max(0, idx - 10), idx).toLowerCase();
+          const isDim = /^\s*(ml|mm|cm|m|mt|mts|awg|kv|kva|v|w|hz|l|lts|lt|oz|g|gr|%)/.test(after)
+            || /(lata|bote|bolsa|carrete|rollo|caja|tramo|calibre)\s*$/.test(before);
+          return { val: Number(m[1]), isDim };
+        })
+        .filter((x) => !x.isDim && Number.isFinite(x.val) && x.val > 0 && x.val < 100000);
 
       if (decMatches.length) {
-        // Tomar el último número decimal de cantidad antes de la columna de precio/descuento
         return decMatches[decMatches.length - 1].val;
       }
 
-      // Caso 2: Buscar por tokens con coordenada X antes de los precios
       if (Array.isArray(orderedTokens) && orderedTokens.length) {
         const priceTokens = orderedTokens.filter((t) =>
           /^\$?\s*\d{1,3}(?:,\d{3})*\.\d{2,4}$/.test(t.str.trim())
@@ -1518,7 +1307,8 @@
           const tr = document.createElement("tr");
 
           const tdMat = document.createElement("td");
-          tdMat.innerHTML = `<div class="item-cell"><img class="item-thumb" src="${getItemImage(item)}" alt="${escapeHtml(item.name)}" /><span><strong>${escapeHtml(item.name)}</strong></span></div>`;
+          const imgHtml = item.imageUrl ? `<img class="item-thumb" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" />` : "";
+          tdMat.innerHTML = `<div class="item-cell">${imgHtml}<span><strong>${escapeHtml(item.name)}</strong></span></div>`;
 
           const tdQty = document.createElement("td");
           tdQty.textContent = `${item.qty ?? 1} ${item.unit || "pza"}`;
@@ -1583,7 +1373,6 @@
       tbody.innerHTML = "";
 
       state.items.forEach((item, idx) => {
-        const autoImg = getItemImage(item);
         const evalRes = evaluateItemQuotes(item, rate);
         totalBest += evalRes.bestTotalMxn;
         totalWorst += evalRes.worstTotalMxn;
@@ -1591,7 +1380,8 @@
         const tr = document.createElement("tr");
 
         const tdName = document.createElement("td");
-        tdName.innerHTML = `<div class="item-cell"><img class="item-thumb" src="${autoImg}" alt="${escapeHtml(item.name)}" /><div><strong>${escapeHtml(item.name)}</strong><div class="pdf-meta">${escapeHtml(item.unit || "pza")}</div></div></div>`;
+        const imgHtml = item.imageUrl ? `<img class="item-thumb" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" />` : "";
+        tdName.innerHTML = `<div class="item-cell">${imgHtml}<div><strong>${escapeHtml(item.name)}</strong><div class="pdf-meta">${escapeHtml(item.unit || "pza")}</div></div></div>`;
 
         const tdQty = document.createElement("td");
         tdQty.textContent = String(item.qty || 1);
@@ -1720,77 +1510,6 @@
     }
 
     function bindEvents() {
-      document.getElementById("itemName").addEventListener("input", updateLiveThumbnail);
-      document.getElementById("btnAddQuoteRow").addEventListener("click", () => createQuoteRow("AEI", "", "MXN"));
-
-      document.getElementById("btnClearForm").addEventListener("click", () => {
-        document.getElementById("itemName").value = "";
-        document.getElementById("itemQty").value = "1";
-        document.getElementById("itemUnit").value = "pza";
-        document.getElementById("adminMsg").textContent = "";
-        resetQuoteRows();
-        updateLiveThumbnail();
-      });
-
-      document.getElementById("btnSaveItem").addEventListener("click", async () => {
-        const msgEl = document.getElementById("adminMsg");
-        const name = document.getElementById("itemName").value.trim();
-        const qty = Math.max(1, parseInt(document.getElementById("itemQty").value, 10) || 1);
-        const unit = document.getElementById("itemUnit").value.trim() || "pza";
-
-        if (!name) {
-          msgEl.textContent = "Escribe el nombre o concepto del material.";
-          return;
-        }
-
-        const quotes = [];
-        document.querySelectorAll("#quoteRowsContainer .quote-row").forEach((row) => {
-          const vendor = row.querySelector(".q-vendor").value;
-          const price = parseFloat(row.querySelector(".q-price").value);
-          const currency = row.querySelector(".q-curr").value;
-          if (Number.isFinite(price) && price > 0) {
-            quotes.push({ vendor, price, currency });
-          }
-        });
-
-        if (!quotes.length) {
-          msgEl.textContent = "Captura al menos una cotización con precio mayor a 0.";
-          return;
-        }
-
-        const rate = getEffectiveRate();
-        const bestQuote = quotes.reduce((acc, q) =>
-          toMXN(q.price, q.currency, rate) < toMXN(acc.price, acc.currency, rate) ? q : acc
-        );
-
-        const newItem = {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          name,
-          qty,
-          unit,
-          imageUrl: generateAutoMaterialImage(name),
-          quotes,
-          price: Number(bestQuote.price),
-          currency: bestQuote.currency,
-          bestVendor: bestQuote.vendor
-        };
-
-        state.items.push(newItem);
-        renderAll();
-        msgEl.textContent = "Guardando en la nube...";
-
-        try {
-          await pushStateToSupabase();
-          msgEl.textContent = `Material "${name}" guardado y sincronizado (más barato: ${bestQuote.vendor}).`;
-          document.getElementById("itemName").value = "";
-          document.getElementById("itemQty").value = "1";
-          resetQuoteRows();
-          updateLiveThumbnail();
-        } catch (err) {
-          msgEl.textContent = `Guardado local; error al subir: ${err.message}`;
-        }
-      });
-
       document.getElementById("pdfInput").addEventListener("change", async (e) => {
         const files = Array.from(e.target.files || []);
         if (!files.length) return;
@@ -1947,8 +1666,6 @@
     }
 
     (async function init() {
-      resetQuoteRows();
-      updateLiveThumbnail();
       bindEvents();
       renderAll();
       await fetchUsdToMxn(false);
