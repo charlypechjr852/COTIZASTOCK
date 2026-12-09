@@ -397,7 +397,7 @@
       <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
         <div>
           <h2>Comparativa de materiales desde PDFs</h2>
-          <p class="sub">Extrae la descripción completa de cada material uniendo líneas partidas, compara precios entre proveedores y genera el PDF de compra óptima.</p>
+          <p class="sub">Copia la descripción completa de cada material sin recortes, compara precios entre proveedores y genera el PDF de compra óptima.</p>
         </div>
         <div class="header-actions">
           <button id="btnExtractComparePdfs" type="button">Analizar PDFs y comparar</button>
@@ -875,24 +875,30 @@
       return false;
     }
 
-    function cleanFullDescription(rawDesc) {
-      let desc = String(rawDesc || "")
-        .replace(/\b\d+(?:\.\d+)?\s*%/g, " ")
+    // Limpia solo números de renglón, cantidad/unidad y montos al final, preservando el texto completo de la descripción
+    function buildCompleteDescription(rawText, qty, qtyMatchStr) {
+      let s = String(rawText || "")
         .replace(/\$\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?/g, " ")
         .replace(/\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/g, " ")
         .replace(/\s{2,}/g, " ")
         .trim();
 
-      // Elimina unidad suelta inicial si quedó sola, pero mantiene la descripción completa
-      desc = desc
+      if (qtyMatchStr) {
+        const qEsc = qtyMatchStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        s = s.replace(new RegExp(`^\\s*\\d{1,3}\\s+${qEsc}\\b`, "i"), " ");
+        s = s.replace(new RegExp(`\\b${qEsc}\\b`, "i"), " ");
+      }
+
+      s = s
+        .replace(/^\d{1,3}\s+/, "")
         .replace(/^(?:pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)\s+/i, "")
         .replace(/\s{2,}/g, " ")
         .trim();
 
-      return desc;
+      return s;
     }
 
-    // Extrae filas completas por página usando coordenadas (x, y) para unir renglones de descripción partidos en varias líneas
+    // Extrae todas las partidas con su descripción completa uniendo líneas multilínea en el PDF
     async function extractRowsFromPdfFile(fileOrDataUrl, vendor) {
       if (!window.pdfjsLib) throw new Error("PDF.js no está cargado.");
       let typedArray;
@@ -923,11 +929,11 @@
             y: it.transform[5]
           }));
 
-        // Agrupa tokens por banda horizontal (y de arriba hacia abajo)
+        // Agrupa tokens por fila horizontal (de arriba hacia abajo)
         const bands = [];
         const sortedByY = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
         for (const token of sortedByY) {
-          let band = bands.find((b) => Math.abs(b.y - token.y) <= 5.5);
+          let band = bands.find((b) => Math.abs(b.y - token.y) <= 5);
           if (!band) {
             band = { y: token.y, tokens: [] };
             bands.push(band);
@@ -941,88 +947,73 @@
           return { y: b.y, tokens: ordered, text };
         });
 
-        // Detecta si existe encabezado de columnas ("Descripción", "P.U.", "Importe", "Cant.")
         let headerY = null;
-        let qtyColX = null;
-        let descColX = null;
-        let priceColX = null;
-
         for (const ln of lines) {
-          const hasDesc = /\bdescripci[oó]n\b/i.test(ln.text);
-          const hasPrice = /\b(p\.?u\.?|precio|unitario|importe)\b/i.test(ln.text);
-          if (hasDesc && hasPrice) {
+          if (/\bdescripci[oó]n\b/i.test(ln.text) && /\b(p\.?u\.?|precio|unitario|importe)\b/i.test(ln.text)) {
             headerY = ln.y;
-            for (const tk of ln.tokens) {
-              if (/^(cant\.?|cantidad)$/i.test(tk.str)) qtyColX = tk.x;
-              if (/^descripci[oó]n$/i.test(tk.str)) descColX = tk.x;
-              if (/^(p\.?u\.?\s*neto|p\.?u\.?|precio|unitario)$/i.test(tk.str)) priceColX = tk.x;
-            }
             break;
           }
         }
 
         const detailLines = headerY !== null ? lines.filter((ln) => ln.y < headerY - 2) : lines;
 
-        // Agrupa renglones consecutivos que pertenecen a la misma partida
-        // Una nueva partida empieza cuando hay un número de renglón (1, 2, 3...) al inicio o aparece un precio unitario + importe en la línea
+        // Agrupa líneas de una misma partida (incluyendo líneas de continuación de descripción sin precio propio)
         const itemBlocks = [];
         let currentBlock = null;
 
         for (const ln of detailLines) {
-          if (!ln.text || isNoiseOrAddressLine(ln.text)) {
-            if (currentBlock && /\b(subtotal|iva|neto|total)\b/i.test(ln.text)) {
+          if (!ln.text) continue;
+          if (/\b(subtotal|iva|neto|total|precios sujetos a cambios|acepto)\b/i.test(ln.text)) {
+            if (currentBlock) {
               itemBlocks.push(currentBlock);
               currentBlock = null;
             }
             continue;
           }
+          if (isNoiseOrAddressLine(ln.text)) continue;
 
-          const startsWithIndex = /^\d{1,3}\s+\d+(?:\.\d+)?\s+(?:pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)\b/i.test(ln.text);
-          const hasTwoPrices = (ln.text.match(/\$?\s*\d{1,3}(?:,\d{3})*\.\d{2,4}/g) || []).length >= 2;
+          const hasPrices = /\$\s*\d+(?:,\d{3})*(?:\.\d{1,4})?|\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/.test(ln.text);
+          const startsNewRowWithQtyUnit = /^\d{1,3}\s+\d+(?:\.\d+)?\s+(?:pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)\b/i.test(ln.text);
 
-          if (startsWithIndex || (hasTwoPrices && !currentBlock)) {
+          if (startsNewRowWithQtyUnit) {
             if (currentBlock) itemBlocks.push(currentBlock);
-            currentBlock = { lines: [ln], hasPrices: hasTwoPrices };
-          } else if (currentBlock) {
-            // Si el bloque actual ya tiene precios y la siguiente línea también tiene dos precios, es otra partida
-            if (currentBlock.hasPrices && hasTwoPrices) {
+            currentBlock = { lines: [ln], hasPrices };
+          } else if (hasPrices) {
+            // Si el bloque anterior ya tiene precios y esta línea también empieza con código o número nuevo, abre bloque nuevo
+            const looksLikeNewItem = currentBlock && currentBlock.hasPrices && /^[A-Z0-9]{2,8}(?:\/[A-Z0-9]+)*-[A-Z0-9-]+/i.test(ln.text);
+            if (looksLikeNewItem) {
               itemBlocks.push(currentBlock);
               currentBlock = { lines: [ln], hasPrices: true };
-            } else {
+            } else if (currentBlock) {
               currentBlock.lines.push(ln);
-              if (hasTwoPrices) currentBlock.hasPrices = true;
+              currentBlock.hasPrices = true;
+            } else {
+              currentBlock = { lines: [ln], hasPrices: true };
             }
-          } else if (/\$\s*\d+(?:,\d{3})*(?:\.\d{1,4})?|\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/.test(ln.text)) {
-            currentBlock = { lines: [ln], hasPrices: true };
+          } else if (currentBlock) {
+            // Línea sin precio: pertenece a la descripción de la partida actual (ej. "03 (S/COT.)", "PARA 1/2-5/8", "BARRETO", "BIFASICA")
+            currentBlock.lines.push(ln);
           }
         }
         if (currentBlock) itemBlocks.push(currentBlock);
 
         for (const blk of itemBlocks) {
-          const allTokens = blk.lines
-            .flatMap((l) => l.tokens)
-            .sort((a, b) => Math.abs(b.y - a.y) > 4 ? b.y - a.y : a.x - b.x);
+          const joinedText = blk.lines.map((l) => l.text).join(" ").replace(/\s{2,}/g, " ").trim();
 
-          const joinedText = blk.lines.map((l) => l.text).join(" ");
-
-          // Extrae precios decimales/moneda
           const priceMatches = Array.from(joinedText.matchAll(/\$?\s*(\d{1,3}(?:,\d{3})*\.\d{2,4})/g))
             .map((m) => Number(m[1].replace(/,/g, "")))
             .filter((n) => Number.isFinite(n) && n > 0 && n < 5000000);
 
           if (!priceMatches.length) continue;
 
-          // Extrae cantidad (busca número justo antes de unidad como Pz, Mt, Pza, etc., o cerca de qtyColX)
           let qty = 1;
-          const unitQtyMatch = joinedText.match(/\b(\d{1,5}(?:\.\d+)?)\s*(?:pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)\b/i);
+          let qtyMatchStr = "";
+          const unitQtyMatch = joinedText.match(/\b(\d{1,5}(?:\.\d+)?)\s*(pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)\b/i);
           if (unitQtyMatch) {
             qty = Number(unitQtyMatch[1]) || 1;
-          } else if (qtyColX !== null) {
-            const qTok = allTokens.find((t) => Math.abs(t.x - qtyColX) < 35 && /^\d{1,5}$/.test(t.str));
-            if (qTok) qty = Number(qTok.str) || 1;
+            qtyMatchStr = unitQtyMatch[0];
           }
 
-          // Determina precio unitario (si hay 2 o más precios y el último es importe = unitario * qty, toma el penúltimo)
           let unitPrice = priceMatches[priceMatches.length - 1];
           if (priceMatches.length >= 2) {
             const prev = priceMatches[priceMatches.length - 2];
@@ -1034,24 +1025,7 @@
             }
           }
 
-          // Reconstruye la descripción completa uniendo todas las partes de texto descriptivo
-          let descParts = [];
-          if (descColX !== null) {
-            const maxDescX = priceColX !== null ? priceColX - 8 : Infinity;
-            descParts = allTokens
-              .filter((t) => t.x >= descColX - 25 && t.x < maxDescX)
-              .map((t) => t.str);
-          }
-
-          let fullDesc = descParts.join(" ").trim();
-          if (!fullDesc || fullDesc.length < 5) {
-            fullDesc = joinedText
-              .replace(/^\d{1,3}\s+/, "")
-              .replace(/\b\d{1,5}(?:\.\d+)?\s*(?:pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)\b/gi, " ")
-              .replace(/\$?\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?/g, " ");
-          }
-
-          fullDesc = cleanFullDescription(fullDesc);
+          const fullDesc = buildCompleteDescription(joinedText, qty, qtyMatchStr);
           if (!fullDesc || fullDesc.length < 4) continue;
 
           extracted.push({
@@ -1786,7 +1760,7 @@
           return;
         }
 
-        statusEl.textContent = "Extrayendo filas y descripciones completas desde los PDFs...";
+        statusEl.textContent = "Extrayendo descripciones completas desde los PDFs...";
         const extracted = [];
         let processedFiles = 0;
 
