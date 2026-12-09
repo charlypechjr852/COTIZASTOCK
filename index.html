@@ -958,7 +958,6 @@
 
         const detailLines = headerY !== null ? lines.filter((ln) => ln.y < headerY - 2) : lines;
 
-        // Cada línea con precio inicia una partida propia (para no absorber otras partidas de distintos formatos)
         const itemBlocks = [];
         let currentBlock = null;
 
@@ -979,7 +978,6 @@
             if (currentBlock) itemBlocks.push(currentBlock);
             currentBlock = { lines: [ln], hasPrices: true };
           } else if (currentBlock) {
-            // Solo añade líneas de continuación si están muy cerca verticalmente (misma partida multilínea)
             const lastLn = currentBlock.lines[currentBlock.lines.length - 1];
             if (lastLn && Math.abs(lastLn.y - ln.y) <= 18) {
               currentBlock.lines.push(ln);
@@ -1013,13 +1011,7 @@
 
           let unitPrice = priceMatches[priceMatches.length - 1];
           if (priceMatches.length >= 2) {
-            const prev = priceMatches[priceMatches.length - 2];
-            const last = priceMatches[priceMatches.length - 1];
-            if (Math.abs(prev * qty - last) < 0.25) {
-              unitPrice = prev;
-            } else {
-              unitPrice = prev;
-            }
+            unitPrice = priceMatches[priceMatches.length - 2];
           }
 
           const fullDesc = buildCompleteDescription(joinedText, qtyMatchStr);
@@ -1039,38 +1031,31 @@
       return extracted;
     }
 
+    // Empareja materiales equivalentes entre distintos proveedores por tipo/familia y palabras clave técnicas
     function buildCanonicalMaterialKey(text) {
       const s = String(text || "")
         .toLowerCase()
         .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-      const dims = Array.from(s.matchAll(/\b\d+(?:\.\d+)?\s*(?:mm|cm|m|mts|ml|awg|kv|a|v)\b|\b\d+\s*\/\s*\d+\b/g))
-        .map((m) => m[0].replace(/\s+/g, ""));
-
-      let family = "";
-      if (/interruptor|breaker|pastilla|qo240|din/.test(s)) family = "interruptor";
-      else if (/cemento|pegamento/.test(s)) family = "pegamento_cemento";
-      else if (/cable|conductor|thhw/.test(s)) family = "cable_thhw";
-      else if (/cinta|aislante|tem-?flex|vinil/.test(s)) family = "cinta_aislante";
-      else if (/cincho|collarin/.test(s)) family = "cincho";
-      else if (/varilla|coperweld/.test(s)) family = "varilla_tierra";
-      else if (/conector/.test(s)) family = "conector";
-      else if (/quinta/.test(s)) family = "quinta_terminal";
-      else if (/tubo|pvc|conduit/.test(s)) family = "tubo_pvc";
-      else if (/terminal/.test(s)) family = "terminal";
-      else if (/redondo|jardin/.test(s)) family = "registro_jardin";
-      else if (/espuma|poliuretano/.test(s)) family = "espuma_poliuretano";
-
-      if (family) {
-        return `${family}|${dims.sort().join(",")}`;
-      }
+      if (/interruptor|breaker|pastilla|qo240|din|ops240/.test(s)) return "fam:interruptor";
+      if (/cemento|pegamento/.test(s) && /pvc/.test(s)) return "fam:cemento_pegamento_pvc";
+      if (/tubo|tuberia|tubería|conduit/.test(s) && /pvc/.test(s)) return "fam:tubo_pvc";
+      if (/cable|conductor|thhw|thw/.test(s)) return "fam:cable";
+      if (/cinta|aislante|tem-?flex|vinil/.test(s)) return "fam:cinta_aislante";
+      if (/cincho|collarin/.test(s)) return "fam:cincho";
+      if (/varilla|coperweld/.test(s) && !/conector/.test(s)) return "fam:varilla_tierra";
+      if (/conector/.test(s) && /coperweld|tierra|varilla|cable/.test(s)) return "fam:conector_tierra";
+      if (/quinta/.test(s)) return "fam:quinta_terminal";
+      if (/redondo|jardin/.test(s)) return "fam:registro_jardin";
+      if (/espuma|poliuretano/.test(s)) return "fam:espuma_poliuretano";
 
       const words = s
+        .replace(/\b[a-z]{2,6}-\d+[a-z0-9-]*\b/g, " ")
         .replace(/[^a-z0-9\s]/g, " ")
         .split(/\s+/)
-        .filter((w) => w.length >= 3 && !/^(pza|pz|pieza|piezas|mts|ml|metro|metros|rollo|caja|tramo|para|con|de|del|la|el|los|las|tipo|marca|negro|negra|blanco|blanca)$/.test(w));
+        .filter((w) => w.length >= 3 && !/^(pza|pz|pieza|piezas|mts|ml|metro|metros|rollo|caja|tramo|para|con|de|del|la|el|los|las|tipo|marca|negro|negra|blanco|blanca|iusa|sqd|square|barreto)$/.test(w));
 
-      return "gen:" + words.slice(0, 5).join(" ");
+      return "gen:" + words.slice(0, 4).join(" ");
     }
 
     function normalizeComparisonKey(row) {
@@ -1346,10 +1331,12 @@
       }
 
       const minByGroup = {};
+      const countByGroup = {};
       for (const r of rows) {
         const key = normalizeComparisonKey(r);
         const pu = Number(r.priceUnitMxn) || 0;
         if (!key || pu <= 0) continue;
+        countByGroup[key] = (countByGroup[key] || 0) + 1;
         if (minByGroup[key] === undefined || pu < minByGroup[key]) {
           minByGroup[key] = pu;
         }
@@ -1361,6 +1348,7 @@
       rows.forEach((r, idx) => {
         const key = normalizeComparisonKey(r);
         const bestUnit = minByGroup[key];
+        const hasComparison = (countByGroup[key] || 0) > 1;
         const pu = Number(r.priceUnitMxn) || 0;
         const qty = Number(r.qty) || 1;
         const lineTotal = pu * qty;
@@ -1368,9 +1356,13 @@
 
         let statusBadge = '<span class="pending-pill">Sin par</span>';
         if (bestUnit !== undefined && pu > 0) {
-          statusBadge = isBest
-            ? '<span class="best-pill">Más barato</span>'
-            : `<span class="pending-pill">+${formatMXN(pu - bestUnit)} c/u</span>`;
+          if (!hasComparison) {
+            statusBadge = '<span class="pending-pill">Única cotización</span>';
+          } else {
+            statusBadge = isBest
+              ? '<span class="best-pill">Más barato</span>'
+              : `<span class="pending-pill">+${formatMXN(pu - bestUnit)} c/u</span>`;
+          }
         }
 
         const tr = document.createElement("tr");
