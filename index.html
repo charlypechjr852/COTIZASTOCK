@@ -397,7 +397,7 @@
       <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
         <div>
           <h2>Comparativa de materiales desde PDFs</h2>
-          <p class="sub">Empareja automáticamente los mismos materiales entre proveedores, muestra quién es más barato y genera el PDF de compra óptima.</p>
+          <p class="sub">Extrae la descripción completa de cada material desde los PDFs, compara precios entre proveedores y genera el PDF de compra óptima.</p>
         </div>
         <div class="header-actions">
           <button id="btnExtractComparePdfs" type="button">Analizar PDFs y comparar</button>
@@ -418,8 +418,7 @@
           <thead>
             <tr>
               <th>Proveedor</th>
-              <th>Concepto en PDF</th>
-              <th>Grupo / Material comparable</th>
+              <th>Descripción completa del material</th>
               <th>Cant.</th>
               <th>P. Unit. PDF (MXN)</th>
               <th>Importe MXN</th>
@@ -429,7 +428,7 @@
             </tr>
           </thead>
           <tbody id="pdfCompareBody">
-            <tr><td colspan="9" class="msg">Sin conceptos comparados aún.</td></tr>
+            <tr><td colspan="8" class="msg">Sin conceptos comparados aún.</td></tr>
           </tbody>
         </table>
       </div>
@@ -903,28 +902,76 @@
       return fullText;
     }
 
-    // Extrae la descripción real del material (omitiendo códigos SKU al inicio), cantidad y precio unitario
+    function isNoiseOrAddressLine(line) {
+      const s = String(line || "").trim();
+      if (!s) return true;
+      if (/\b(av\.?|ave\.?|avenida|calle|col\.?|colonia|mza\.?|mz\.?|lote|reg\.?|c\.?p\.?|tel\.?|telefono|teléfono|cel\.?|correo|email|rfc|curp|fecha|folio|serie|cotizaci[oó]n|vigencia|condiciones|cr[eé]dito|banco|cuenta|clabe|subtotal|iva|total|p[aá]gina|pagina|entrega|tiempo de entrega|moneda|sub c\/desc|agente|impuestos|vendido a|destino final|detalle del pedido|p\.?u\.?\s*neto|importe|comprobante|pago|cancun|cancún|quintana roo|q\.?roo|supermanzana|sm\s*\d+|l\d+|m\d+)\b/i.test(s)) {
+        return true;
+      }
+      if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(s)) return true;
+      return false;
+    }
+
+    function cleanMaterialDescription(rawDesc) {
+      let desc = String(rawDesc || "")
+        .replace(/\b\d+(?:\.\d+)?\s*%/g, " ")
+        .replace(/\$\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?/g, " ")
+        .replace(/\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/g, " ")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+
+      // Quita número de partida inicial (ej. "1 ", "12 ") y unidad suelta inicial
+      desc = desc
+        .replace(/^\d{1,3}\s+/, "")
+        .replace(/^(?:pza|pz|pieza|piezas|tr|m|mt|mts|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos|ml)\s+/i, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+
+      // Si al inicio hay un código SKU tipo XXX-YYYY o XXX-123-ABC seguido de una palabra/descripción, conserva la descripción completa
+      const skuMatch = desc.match(/^[A-Z0-9]{2,8}(?:\/[A-Z0-9]+)*-[A-Z0-9-]+(?:\s+[A-Z0-9-]+){0,2}\s+(.+)$/);
+      if (skuMatch && skuMatch[1] && skuMatch[1].trim().length >= 6 && /[A-Za-zÁÉÍÓÚÑ]{3,}/.test(skuMatch[1])) {
+        desc = skuMatch[1].trim();
+      }
+
+      return desc.replace(/\s{2,}/g, " ").trim();
+    }
+
     function parseLinesToComparison(text, vendor) {
       const results = [];
-      const lines = String(text || "")
+      const rawLines = String(text || "")
         .split(/\r?\n/)
         .map((l) => l.replace(/\s+/g, " ").trim())
         .filter(Boolean);
 
-      const blacklistRegex =
-        /\b(av\.?|ave\.?|avenida|calle|col\.?|colonia|mza\.?|mz\.?|lote|reg\.?|c\.?p\.?|tel\.?|telefono|teléfono|cel\.?|correo|email|rfc|curp|fecha|folio|serie|cotizaci[oó]n|vigencia|condiciones|cr[eé]dito|banco|cuenta|clabe|subtotal|iva|total|p[aá]gina|pagina|entrega|tiempo de entrega|moneda|sub c\/desc|agente|impuestos|vendido a|destino final|detalle del pedido|p\.?u\.?\s*neto|importe)\b/i;
+      // Une renglones continuados de descripción cuando el renglón siguiente no tiene precio propio y no es encabezado/dirección
+      const mergedLines = [];
+      for (const line of rawLines) {
+        if (isNoiseOrAddressLine(line)) continue;
+
+        const hasMoneyOrDecimalPrice = /\$\s*\d+(?:,\d{3})*(?:\.\d{1,4})?|\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/.test(line);
+        const prev = mergedLines.length ? mergedLines[mergedLines.length - 1] : "";
+        const prevHasPrice = prev
+          ? /\$\s*\d+(?:,\d{3})*(?:\.\d{1,4})?|\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/.test(prev)
+          : false;
+
+        if (!hasMoneyOrDecimalPrice && prev && !prevHasPrice && prev.length + line.length <= 260) {
+          mergedLines[mergedLines.length - 1] = `${prev} ${line}`.replace(/\s{2,}/g, " ").trim();
+        } else if (!hasMoneyOrDecimalPrice && prev && prevHasPrice && line.length <= 85 && !/^\d+\s+/.test(line) && /[A-Za-zÁÉÍÓÚÑ]{4,}/.test(line)) {
+          // Si una segunda línea completa la descripción de la partida anterior
+          mergedLines[mergedLines.length - 1] = `${prev} ${line}`.replace(/\s{2,}/g, " ").trim();
+        } else {
+          mergedLines.push(line);
+        }
+      }
 
       const materialSignalRegex =
-        /\b(pza|pz|pieza|piezas|tr|m|mt|mts|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos|lote|paquete|bolsa|bota|cable|calibre|awg|tubo|tuber[ií]a|conduit|pvc|interruptor|riel|din|pegamento|cemento|cinta|aislante|cincho|collarin|conector|codo|terminal|mufa|fusible|breaker|pastilla|luminaria|l[aá]mpara|focos?|foco|led|varilla|quinta|redondo|espuma|poliuretano|coperweld)\b|([A-Z]{2,6}(?:-[A-Z0-9]+){1,4})/i;
+        /\b(pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos|lote|paquete|bolsa|bota|cable|calibre|awg|tubo|tuber[ií]a|conduit|pvc|interruptor|riel|din|pegamento|cemento|cinta|aislante|cincho|collarin|conector|codo|terminal|mufa|fusible|breaker|pastilla|luminaria|l[aá]mpara|focos?|foco|led|varilla|quinta|redondo|espuma|poliuretano|coperweld|base)\b/i;
 
-      const cleanLineBase = (s) => s.replace(/\b\d+(?:\.\d+)?\s*%/g, " ");
+      const tokenRegex = /(\$?\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?|\$\s*\d+(?:\.\d{1,4})?)(\s*(?:kv|v|w|a|amp|mm|cm|m|mts|ml|tr|kg|awg|pza|pz|piezas?|rollos?|cajas?|tramos?|\/[0-9]+))?/gi;
 
-      const tokenRegex = /(\$?\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?|\$\s*\d+(?:\.\d{1,4})?)(\s*(?:kv|v|w|a|amp|mm|cm|m|mts|tr|kg|awg|pza|pz|piezas?|rollos?|cajas?|tramos?|\/[0-9]+))?/gi;
-
-      for (const rawLine of lines) {
-        const line = cleanLineBase(rawLine);
-        if (line.length < 8 || line.length > 260) continue;
-        if (blacklistRegex.test(line)) continue;
+      for (const line of mergedLines) {
+        if (line.length < 10 || line.length > 300) continue;
+        if (isNoiseOrAddressLine(line)) continue;
         if (!materialSignalRegex.test(line)) continue;
 
         const numericTokens = [];
@@ -939,7 +986,7 @@
           if (!Number.isFinite(val) || val <= 0 || val > 5000000) continue;
           if (/^\d{8,}$/.test(numStr)) continue;
 
-          const isQtyUnit = /^(pza|pz|pieza|piezas|tr|m|mt|mts|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)$/.test(unitSuffix);
+          const isQtyUnit = /^(pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)$/.test(unitSuffix);
           const isTechnicalSpec = Boolean(unitSuffix && !isQtyUnit);
 
           numericTokens.push({
@@ -949,8 +996,7 @@
             hasDollar,
             hasDecimal,
             isQtyUnit,
-            isTechnicalSpec,
-            index: m.index ?? 0
+            isTechnicalSpec
           });
         }
 
@@ -1004,36 +1050,22 @@
           qtyTokenUsed = null;
         }
 
-        let concept = line
-          .replace(/\$\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?/g, " ")
-          .replace(/\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/g, " ")
-          .replace(/\s{2,}/g, " ")
-          .trim();
-
+        let concept = line;
         if (qtyTokenUsed) {
           const qEsc = qtyTokenUsed.numStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          concept = concept
-            .replace(new RegExp(`^\\s*\\d{1,3}\\s+${qEsc}\\b`, "g"), " ")
-            .replace(new RegExp(`\\b${qEsc}\\s*(?:pza|pz|pieza|piezas|tr|m|mt|mts|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)?\\b`, "gi"), " ")
-            .replace(/\s{2,}/g, " ")
-            .trim();
+          concept = concept.replace(
+            new RegExp(`\\b${qEsc}\\s*(?:pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)?\\b`, "gi"),
+            " "
+          );
         }
 
-        // Conserva la descripción eliminando número de renglón, unidad y códigos SKU iniciales
-        concept = concept
-          .replace(/^\d{1,3}\s+/, "")
-          .replace(/^(?:pza|pz|pieza|piezas|tr|m|mt|mts|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)\s+/i, "")
-          .replace(/^(?:[A-Z0-9]{2,6}(?:\/[A-Z0-9]+)*-[A-Z0-9-]+(?:\s+[A-Z0-9-]+)*)\s+(?=[A-ZÁÉÍÓÚÑ]{3,})/i, "")
-          .replace(/\s{2,}/g, " ")
-          .trim();
-
-        if (concept.length < 5 || chosenPrice <= 0) continue;
+        concept = cleanMaterialDescription(concept);
+        if (concept.length < 8 || chosenPrice <= 0) continue;
 
         results.push({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           vendor: vendor || "Proveedor",
-          conceptPdf: concept.slice(0, 140),
-          matchedItemName: "",
+          conceptPdf: concept.slice(0, 180),
           qty,
           priceUnitMxn: chosenPrice
         });
@@ -1047,7 +1079,7 @@
         .toLowerCase()
         .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-      const dims = Array.from(s.matchAll(/\b\d+(?:\.\d+)?\s*(?:mm|cm|m|mts|awg|kv|a|v)\b|\b\d+\s*\/\s*\d+\b/g))
+      const dims = Array.from(s.matchAll(/\b\d+(?:\.\d+)?\s*(?:mm|cm|m|mts|ml|awg|kv|a|v)\b|\b\d+\s*\/\s*\d+\b/g))
         .map((m) => m[0].replace(/\s+/g, ""));
 
       let family = "";
@@ -1071,61 +1103,13 @@
       const words = s
         .replace(/[^a-z0-9\s]/g, " ")
         .split(/\s+/)
-        .filter((w) => w.length >= 3 && !/^(pza|pz|pieza|piezas|mts|metro|metros|rollo|caja|tramo|para|con|de|del|la|el|los|las|tipo|marca|negro|negra|blanco|blanca)$/.test(w));
+        .filter((w) => w.length >= 3 && !/^(pza|pz|pieza|piezas|mts|ml|metro|metros|rollo|caja|tramo|para|con|de|del|la|el|los|las|tipo|marca|negro|negra|blanco|blanca)$/.test(w));
 
-      return "gen:" + words.slice(0, 4).join(" ");
+      return "gen:" + words.slice(0, 5).join(" ");
     }
 
     function normalizeComparisonKey(row) {
-      if (row.matchedItemName && row.matchedItemName.trim()) {
-        return "cat:" + row.matchedItemName.trim().toLowerCase();
-      }
       return buildCanonicalMaterialKey(row.conceptPdf);
-    }
-
-    function autoMatchComparisonRows() {
-      const rows = Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [];
-      if (!rows.length) return;
-
-      const byCanonical = new Map();
-      rows.forEach((r) => {
-        const ck = buildCanonicalMaterialKey(r.conceptPdf);
-        if (!byCanonical.has(ck)) byCanonical.set(ck, []);
-        byCanonical.get(ck).push(r);
-      });
-
-      byCanonical.forEach((groupRows, ck) => {
-        if (groupRows.length < 2) return;
-        const alreadyNamed = groupRows.find((x) => x.matchedItemName && x.matchedItemName.trim());
-        const label = alreadyNamed
-          ? alreadyNamed.matchedItemName.trim()
-          : (ck.startsWith("gen:") ? groupRows[0].conceptPdf.slice(0, 45) : ck.replace("|", " — ").replace(/_/g, " ").toUpperCase());
-
-        groupRows.forEach((r) => {
-          if (!r.matchedItemName || !r.matchedItemName.trim()) {
-            r.matchedItemName = label;
-          }
-        });
-      });
-    }
-
-    function findBestCatalogMatch(concept) {
-      if (!Array.isArray(state.items) || !state.items.length) return "";
-      const ck = buildCanonicalMaterialKey(concept);
-      for (const item of state.items) {
-        if (buildCanonicalMaterialKey(item.name) === ck) return item.name;
-      }
-      const words = String(concept || "").toLowerCase().split(/\W+/).filter((w) => w.length >= 3);
-      let best = { name: "", score: 0 };
-      for (const item of state.items) {
-        const nameLow = String(item.name || "").toLowerCase();
-        let score = 0;
-        for (const w of words) {
-          if (nameLow.includes(w)) score++;
-        }
-        if (score > best.score) best = { name: item.name, score };
-      }
-      return best.score > 0 ? best.name : "";
     }
 
     function getBestPurchasePlan() {
@@ -1137,15 +1121,14 @@
         const qty = Number(r.qty) || 1;
         if (pu <= 0) return;
         const key = normalizeComparisonKey(r);
-        const displayName = (r.matchedItemName && r.matchedItemName.trim()) || r.conceptPdf || "Material";
+        const displayName = (r.conceptPdf || "Material").trim();
         if (!groups.has(key)) {
           groups.set(key, { key, name: displayName, offers: [] });
         }
         const g = groups.get(key);
-        if (r.matchedItemName && r.matchedItemName.trim()) g.name = r.matchedItemName.trim();
         g.offers.push({
           vendor: (r.vendor || "Proveedor").trim() || "Proveedor",
-          conceptPdf: r.conceptPdf,
+          conceptPdf: displayName,
           qty,
           unitPrice: pu,
           totalPrice: pu * qty
@@ -1214,7 +1197,7 @@
           (p, i) => `
           <tr>
             <td>${i + 1}</td>
-            <td><strong>${escapeHtml(p.material)}</strong><div style="font-size:11px;color:#555;">${escapeHtml(p.conceptPdf)}</div></td>
+            <td><strong>${escapeHtml(p.material)}</strong></td>
             <td><strong>${escapeHtml(p.vendor)}</strong></td>
             <td style="text-align:right;">${p.qty}</td>
             <td style="text-align:right;">${formatMXN(p.unitPrice)}</td>
@@ -1270,7 +1253,7 @@
     <thead>
       <tr>
         <th>#</th>
-        <th>Material / Concepto</th>
+        <th>Descripción completa del material</th>
         <th>Comprar a</th>
         <th style="text-align:right;">Cant.</th>
         <th style="text-align:right;">P. Unit.</th>
@@ -1388,17 +1371,15 @@
       const rows = Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [];
 
       if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="9" class="msg">Sin conceptos comparados aún.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="msg">Sin conceptos comparados aún.</td></tr>';
         document.getElementById("vendorWinnerSummary").innerHTML = "";
         return;
       }
 
       const minByGroup = {};
-      const groupLabels = new Set();
       for (const r of rows) {
         const key = normalizeComparisonKey(r);
         const pu = Number(r.priceUnitMxn) || 0;
-        if (r.matchedItemName && r.matchedItemName.trim()) groupLabels.add(r.matchedItemName.trim());
         if (!key || pu <= 0) continue;
         if (minByGroup[key] === undefined || pu < minByGroup[key]) {
           minByGroup[key] = pu;
@@ -1406,11 +1387,6 @@
       }
 
       renderVendorWinnerSummary(rows, minByGroup);
-
-      const allMatchOptions = [
-        ...state.items.map((it) => it.name),
-        ...Array.from(groupLabels)
-      ].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
 
       tbody.innerHTML = "";
       rows.forEach((r, idx) => {
@@ -1421,14 +1397,6 @@
         const lineTotal = pu * qty;
         const isBest = bestUnit !== undefined && pu > 0 && Math.abs(pu - bestUnit) < 0.0001;
 
-        const matchOptionsHtml = [
-          '<option value="">-- Automático --</option>',
-          ...allMatchOptions.map(
-            (optName) =>
-              `<option value="${escapeHtml(optName)}" ${r.matchedItemName === optName ? "selected" : ""}>${escapeHtml(optName)}</option>`
-          )
-        ].join("");
-
         let statusBadge = '<span class="pending-pill">Sin par</span>';
         if (bestUnit !== undefined && pu > 0) {
           statusBadge = isBest
@@ -1438,11 +1406,10 @@
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td><input type="text" value="${escapeHtml(r.vendor)}" data-cidx="${idx}" data-field="vendor" style="width:110px;" /></td>
-          <td><input type="text" value="${escapeHtml(r.conceptPdf)}" data-cidx="${idx}" data-field="conceptPdf" style="width:220px;" /></td>
-          <td><select data-cidx="${idx}" data-field="matchedItemName" style="max-width:205px;">${matchOptionsHtml}</select></td>
-          <td><input type="number" step="any" min="0.01" value="${qty}" data-cidx="${idx}" data-field="qty" style="width:72px;" /></td>
-          <td><input type="number" step="0.01" min="0" value="${pu}" data-cidx="${idx}" data-field="priceUnitMxn" style="width:100px;" /></td>
+          <td><input type="text" value="${escapeHtml(r.vendor)}" data-cidx="${idx}" data-field="vendor" style="width:115px;" /></td>
+          <td><input type="text" value="${escapeHtml(r.conceptPdf)}" data-cidx="${idx}" data-field="conceptPdf" style="width:100%;min-width:320px;" /></td>
+          <td><input type="number" step="any" min="0.01" value="${qty}" data-cidx="${idx}" data-field="qty" style="width:76px;" /></td>
+          <td><input type="number" step="0.01" min="0" value="${pu}" data-cidx="${idx}" data-field="priceUnitMxn" style="width:105px;" /></td>
           <td><strong>${formatMXN(lineTotal)}</strong></td>
           <td>${bestUnit !== undefined ? formatMXN(bestUnit) : "—"}</td>
           <td>${statusBadge}</td>
@@ -1451,7 +1418,7 @@
         tbody.appendChild(tr);
       });
 
-      tbody.querySelectorAll("input, select").forEach((el) => {
+      tbody.querySelectorAll("input").forEach((el) => {
         el.addEventListener("change", async (ev) => {
           const i = Number(ev.target.dataset.cidx);
           const field = ev.target.dataset.field;
@@ -1826,7 +1793,7 @@
           return;
         }
 
-        statusEl.textContent = "Extrayendo descripciones y precios desde los PDFs...";
+        statusEl.textContent = "Extrayendo descripciones completas y precios desde los PDFs...";
         const extracted = [];
         let processedFiles = 0;
 
@@ -1836,9 +1803,6 @@
           try {
             const text = await extractTextFromPdfFile(source);
             const rows = parseLinesToComparison(text, pdf.vendor || "Proveedor");
-            rows.forEach((r) => {
-              r.matchedItemName = findBestCatalogMatch(r.conceptPdf);
-            });
             extracted.push(...rows);
             processedFiles++;
           } catch (err) {
@@ -1857,9 +1821,8 @@
         }
 
         state.pdfComparisons = extracted;
-        autoMatchComparisonRows();
         renderPdfComparison();
-        statusEl.textContent = `Se extrajeron ${extracted.length} partidas de ${processedFiles} PDF(s) y se emparejaron automáticamente entre proveedores.`;
+        statusEl.textContent = `Se extrajeron ${extracted.length} partidas de ${processedFiles} PDF(s) con sus descripciones completas.`;
         try {
           await pushStateToSupabase();
         } catch (_) {}
@@ -1872,11 +1835,9 @@
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           vendor: getSelectedPdfVendor(),
           conceptPdf: "",
-          matchedItemName: state.items[0] ? state.items[0].name : "",
           qty: 1,
           priceUnitMxn: 0
         });
-        autoMatchComparisonRows();
         renderPdfComparison();
         await pushStateToSupabase();
       });
