@@ -297,7 +297,7 @@
   <div class="container">
     <header>
       <div>
-        <h1>CotizaStock — Panel Admin</h1>
+        <h1>CotizaStock — Panel Admin <span style="font-size:0.75rem;color:#38bdf8;">v2.4</span></h1>
         <p>Comparador de proveedores (USD / MXN), PDFs, imágenes PNG automáticas y monitoreo de entregas</p>
       </div>
       <div class="header-actions">
@@ -896,17 +896,20 @@
       return false;
     }
 
-    function buildCompleteDescription(rawText, qtyStr) {
+    function buildCompleteDescription(rawText, qtyVal) {
       let s = String(rawText || "")
         .replace(/\$\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?/g, " ")
         .replace(/\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/g, " ")
-        .replace(/\b\d{1,2}%\b/g, " ")
+        .replace(/\b\d{1,2}\s*%\b/g, " ")
         .replace(/\s{2,}/g, " ")
         .trim();
 
-      if (qtyStr) {
-        const qEsc = String(qtyStr).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        s = s.replace(new RegExp(`\\b${qEsc}(?:\\.00)?\\b`, "g"), " ");
+      if (qtyVal && Number(qtyVal) > 0) {
+        const qNum = String(Number(qtyVal));
+        const qDec = Number(qtyVal).toFixed(2);
+        s = s
+          .replace(new RegExp(`\\b${qDec.replace(".", "\\.")}\\b`, "g"), " ")
+          .replace(new RegExp(`\\b${qNum.replace(".", "\\.")}\\b`, "g"), " ");
       }
 
       s = s
@@ -918,68 +921,58 @@
       return s;
     }
 
-    // CORRECCION PRINCIPAL DE CANTIDADES:
-    // Ubica la cantidad real (CANT) en la fila de la partida tomando el token numérico
-    // de cantidad situado a la izquierda de los precios unitarios/importes (sin confundirse
-    // con medidas dentro de la descripción como "475 ml", "1.1/4", "2x40", "19mm" o "100 Pza").
-    function extractQtyFromRowTokens(orderedTokens) {
-      if (!Array.isArray(orderedTokens) || !orderedTokens.length) return null;
+    // Extracción robusta de CANT:
+    // 1) Busca primero números decimales con 2 decimales (ej. 4.00, 12.00, 48.00, 8.00, 1.00)
+    //    que aparezcan en la línea antes de los precios/porcentajes de descuento.
+    // 2) Si no hay decimal de cantidad (ej. cotizaciones como AME con enteros 4, 1, 3, 16),
+    //    busca el número de cantidad antes del precio evitando medidas dimensionales.
+    function extractQuantity(lineText, orderedTokens) {
+      const cleanLine = String(lineText || "").trim();
 
-      // Encuentra dónde empiezan los números de moneda/precio (ej. 121.00, 102.85, 411.40)
-      const priceTokens = orderedTokens.filter((t) =>
-        /^\$?\s*\d{1,3}(?:,\d{3})*\.\d{2,4}$/.test(t.str.trim())
-      );
+      // Caso 1: Formato tipo Arlux con CANT en decimal (4.00, 12.00, 48.00, 8.00, 1.00)
+      // antes del primer precio con $ o antes de "15 %" / precio unitario
+      const beforeFirstPriceOrDisc = cleanLine.split(/(?:\$\s*\d|\b\d{1,2}\s*%)/)[0] || cleanLine;
+      const decMatches = Array.from(beforeFirstPriceOrDisc.matchAll(/\b(\d{1,5})\.(\d{2})\b/g))
+        .map((m) => ({
+          val: Number(`${m[1]}.${m[2]}`),
+          index: m.index ?? 0
+        }))
+        .filter((x) => Number.isFinite(x.val) && x.val > 0 && x.val < 100000);
 
-      const firstPriceX = priceTokens.length
-        ? Math.min(...priceTokens.map((t) => t.x))
-        : Infinity;
+      if (decMatches.length) {
+        // Tomar el último número decimal de cantidad antes de la columna de precio/descuento
+        return decMatches[decMatches.length - 1].val;
+      }
 
-      // Candidatos a CANT: números a la izquierda del primer precio que no vayan pegados a unidades
-      // dimensionales como ml, mm, cm, m, awg, kv, a, w, v, hz
-      const qtyCandidates = [];
-      for (let i = 0; i < orderedTokens.length; i++) {
-        const tok = orderedTokens[i];
-        if (tok.x >= firstPriceX - 2) continue;
+      // Caso 2: Buscar por tokens con coordenada X antes de los precios
+      if (Array.isArray(orderedTokens) && orderedTokens.length) {
+        const priceTokens = orderedTokens.filter((t) =>
+          /^\$?\s*\d{1,3}(?:,\d{3})*\.\d{2,4}$/.test(t.str.trim())
+        );
+        const firstPriceX = priceTokens.length
+          ? Math.min(...priceTokens.map((t) => t.x))
+          : Infinity;
 
-        const clean = tok.str.replace(/,/g, "").trim();
-        if (!/^\d{1,5}(?:\.\d{1,2})?$/.test(clean)) continue;
+        for (let i = orderedTokens.length - 1; i >= 0; i--) {
+          const tok = orderedTokens[i];
+          if (tok.x >= firstPriceX - 2) continue;
+          const clean = tok.str.replace(/,/g, "").trim();
+          if (!/^\d{1,5}(?:\.\d{1,2})?$/.test(clean)) continue;
 
-        const nextTok = orderedTokens[i + 1] ? orderedTokens[i + 1].str.trim() : "";
-        const prevTok = orderedTokens[i - 1] ? orderedTokens[i - 1].str.trim() : "";
+          const nextTok = orderedTokens[i + 1] ? orderedTokens[i + 1].str.trim() : "";
+          const prevTok = orderedTokens[i - 1] ? orderedTokens[i - 1].str.trim() : "";
 
-        // Ignorar si es parte de medida dimensional (ej. 475 ml, 19 mm, 1.1/4, 2x40, 15 kV)
-        if (/^(ml|mm|cm|m|mt|mts|awg|kv|kva|v|w|hz|l|lts|lt|oz|g|gr)$/i.test(nextTok)) continue;
-        if (/^(lata|bote|bolsa|carrete|rollo|caja|tramo|pza|pz|um|umd)$/i.test(prevTok)) continue;
+          if (/^(ml|mm|cm|m|mt|mts|awg|kv|kva|v|w|hz|l|lts|lt|oz|g|gr|%)$/i.test(nextTok)) continue;
+          if (/^(lata|bote|bolsa|carrete|rollo|caja|tramo|pza|pz|um|umd|calibre|#)$/i.test(prevTok)) continue;
 
-        const numVal = Number(clean);
-        if (Number.isFinite(numVal) && numVal > 0 && numVal <= 100000) {
-          // Priorizar números que tengan decimales de cantidad (ej. 4.00, 12.00, 48.00, 8.00, 1.00)
-          // o que estén cerca de la columna de precios (entre UMD y P/U)
-          const hasDecimals = /\.\d{1,2}$/.test(clean);
-          qtyCandidates.push({
-            val: numVal,
-            raw: clean,
-            x: tok.x,
-            hasDecimals,
-            distToPrice: Number.isFinite(firstPriceX) ? (firstPriceX - tok.x) : 999
-          });
+          const numVal = Number(clean);
+          if (Number.isFinite(numVal) && numVal > 0 && numVal <= 100000) {
+            return numVal;
+          }
         }
       }
 
-      if (!qtyCandidates.length) return null;
-
-      // Ordenar primero por los más cercanos a la columna de precios (CANT suele ir justo antes de P/U)
-      // y preferir decimales si hay empate cercano
-      qtyCandidates.sort((a, b) => {
-        const dDiff = a.distToPrice - b.distToPrice;
-        if (Math.abs(dDiff) <= 18) {
-          if (a.hasDecimals && !b.hasDecimals) return -1;
-          if (!a.hasDecimals && b.hasDecimals) return 1;
-        }
-        return dDiff;
-      });
-
-      return qtyCandidates[0].val;
+      return 1;
     }
 
     async function extractRowsFromPdfFile(fileOrDataUrl, vendor, pdfId) {
@@ -1016,7 +1009,7 @@
         const bands = [];
         const sortedByY = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
         for (const token of sortedByY) {
-          let band = bands.find((b) => Math.abs(b.y - token.y) <= 3.5);
+          let band = bands.find((b) => Math.abs(b.y - token.y) <= 4.5);
           if (!band) {
             band = { y: token.y, tokens: [] };
             bands.push(band);
@@ -1069,6 +1062,7 @@
         if (currentBlock) itemBlocks.push(currentBlock);
 
         for (const blk of itemBlocks) {
+          const firstLineText = blk.lines[0] ? blk.lines[0].text : "";
           const joinedText = blk.lines.map((l) => l.text).join(" ").replace(/\s{2,}/g, " ").trim();
           if (isNoiseOrAddressLine(joinedText)) continue;
 
@@ -1078,11 +1072,13 @@
 
           if (!priceMatches.length) continue;
 
-          const mainRowTokens = blk.lines[0] ? blk.lines[0].tokens : blk.lines.flatMap((l) => l.tokens);
-          let qty = extractQtyFromRowTokens(mainRowTokens);
-          if (!qty || qty <= 0) {
-            qty = extractQtyFromRowTokens(blk.lines.flatMap((l) => l.tokens)) || 1;
-          }
+          const mainY = blk.lines[0] ? blk.lines[0].y : null;
+          const nearbyTokens = mainY !== null
+            ? items.filter((t) => Math.abs(t.y - mainY) <= 8).sort((a, b) => a.x - b.x)
+            : blk.lines.flatMap((l) => l.tokens);
+
+          const nearbyText = nearbyTokens.map((t) => t.str).join(" ");
+          const qty = extractQuantity(`${firstLineText} ${nearbyText}`, nearbyTokens);
 
           let unitPrice = priceMatches[priceMatches.length - 1];
           if (priceMatches.length >= 2) {
