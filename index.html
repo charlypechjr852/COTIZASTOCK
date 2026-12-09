@@ -184,6 +184,16 @@
       font-size: 0.78rem;
       font-weight: 700;
     }
+    .info-pill {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.15);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #38bdf8;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
     .vendor-chip {
       display: inline-block;
       padding: 2px 7px;
@@ -273,7 +283,7 @@
   <div class="container">
     <header>
       <div>
-        <h1>CotizaStock — Panel Admin <span style="font-size:0.75rem;color:#38bdf8;">v2.6</span></h1>
+        <h1>CotizaStock — Panel Admin <span style="font-size:0.75rem;color:#38bdf8;">v2.7</span></h1>
         <p>Comparador de cotizaciones PDF entre proveedores y monitoreo de entregas</p>
       </div>
       <div class="header-actions">
@@ -342,11 +352,12 @@
       <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
         <div>
           <h2>Comparativa de materiales desde PDFs</h2>
-          <p class="sub">Compara partidas entre proveedores, detecta quién da el mejor precio unitario y genera el PDF de compra óptima.</p>
+          <p class="sub">Compara partidas entre proveedores, detecta quién da el mejor precio unitario, envía la lista a Entrega/Recepción o genera el PDF.</p>
         </div>
         <div class="header-actions">
           <button id="btnExtractComparePdfs" type="button">Analizar PDFs y comparar</button>
-          <button id="btnExportBestPdf" class="ok-btn" type="button">Generar PDF de compra óptima</button>
+          <button id="btnSendListToOps" class="ok-btn" type="button">Cargar lista a Entrega y Recepción</button>
+          <button id="btnExportBestPdf" class="secondary" type="button">Generar PDF de compra óptima</button>
           <button id="btnToggleDebug" class="secondary" type="button">Ver texto leído</button>
           <button id="btnAddManualCompareRow" class="secondary" type="button">+ Agregar concepto manual</button>
           <button id="btnClearCompareRows" class="danger" type="button">Limpiar tabla</button>
@@ -562,7 +573,7 @@
     function evaluateItemQuotes(item, rate) {
       const quotes = Array.isArray(item.quotes) && item.quotes.length
         ? item.quotes
-        : [{ vendor: "General", price: Number(item.price) || 0, currency: item.currency || "MXN" }];
+        : [{ vendor: item.vendor || "General", price: Number(item.price) || 0, currency: item.currency || "MXN" }];
 
       const valid = quotes
         .map((q) => ({
@@ -578,7 +589,7 @@
         const qty = Number(item.qty) || 1;
         return {
           quotes: [],
-          bestVendor: "Sin cotizar",
+          bestVendor: item.vendor || "Sin cotizar",
           bestUnitMxn: fallbackUnit,
           bestTotalMxn: fallbackUnit * qty,
           worstTotalMxn: fallbackUnit * qty
@@ -1020,6 +1031,43 @@
       };
     }
 
+    async function sendPlanToDeliveryAndReception() {
+      const plan = getBestPurchasePlan();
+      if (!plan.picks.length) {
+        alert("Primero analiza o agrega conceptos con precio en la comparativa de PDFs.");
+        return;
+      }
+
+      const newItems = plan.picks.map((p, i) => ({
+        id: `opt-${Date.now()}-${i + 1}`,
+        name: p.material,
+        qty: p.qty,
+        unit: "pza",
+        vendor: p.vendor,
+        price: p.unitPrice,
+        currency: "MXN",
+        imageUrl: "",
+        quotes: [{ vendor: p.vendor, price: p.unitPrice, currency: "MXN" }]
+      }));
+
+      state.items = newItems;
+      state.deliveries = {
+        ...(state.deliveries && typeof state.deliveries === "object" ? state.deliveries : {}),
+        rows: {},
+        updatedAt: new Date().toISOString()
+      };
+
+      renderAll();
+      document.getElementById("pdfCompareStatus").textContent =
+        `Se cargaron ${newItems.length} partidas de compra óptima a Entrega a Distribuidores y Recepción de Material.`;
+
+      try {
+        await pushStateToSupabase();
+      } catch (err) {
+        console.warn("Error al sincronizar lista a Supabase:", err);
+      }
+    }
+
     function exportBestPurchasePdf() {
       const plan = getBestPurchasePlan();
       if (!plan.picks.length) {
@@ -1305,6 +1353,19 @@
       });
     }
 
+    function normalizeImageSrc(raw) {
+      if (!raw || typeof raw !== "string") return "";
+      const s = raw.trim();
+      if (!s) return "";
+      if (s.startsWith("data:image/") || s.startsWith("http://") || s.startsWith("https://") || s.startsWith("blob:")) {
+        return s;
+      }
+      if (/^[A-Za-z0-9+/=]{120,}$/.test(s.replace(/\s+/g, ""))) {
+        return `data:image/png;base64,${s.replace(/\s+/g, "")}`;
+      }
+      return s;
+    }
+
     function renderDeliveryMonitor() {
       const del = state.deliveries && typeof state.deliveries === "object" ? state.deliveries : {};
       const rowsMap = del.rows && typeof del.rows === "object" ? del.rows : {};
@@ -1318,13 +1379,13 @@
 
       const statusEl = document.getElementById("monDeliveryStatus");
       if (!totalItems) {
-        statusEl.textContent = "Sin partidas";
+        statusEl.textContent = "Sin partidas cargadas";
       } else if (deliveredCount === totalItems && totalItems > 0) {
         statusEl.textContent = "Entrega completa";
-      } else if (deliveredCount > 0 || del.updatedAt) {
-        statusEl.textContent = "Entrega parcial / ejecutada";
+      } else if (deliveredCount > 0) {
+        statusEl.textContent = "Entrega parcial";
       } else {
-        statusEl.textContent = "Pendiente de entrega";
+        statusEl.textContent = "Cargada · Pendiente de entrega";
       }
 
       document.getElementById("monDeliveryFolio").textContent = del.folio || "—";
@@ -1333,7 +1394,7 @@
 
       const tbody = document.getElementById("deliveryMonitorBody");
       if (!totalItems) {
-        tbody.innerHTML = '<tr><td colspan="4" class="msg">Sin datos de entrega cargados aún.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="4" class="msg">Sin partidas cargadas aún. Usa "Cargar lista a Entrega y Recepción" en la comparativa.</td></tr>';
       } else {
         tbody.innerHTML = "";
         state.items.forEach((item, idx) => {
@@ -1342,8 +1403,10 @@
           const tr = document.createElement("tr");
 
           const tdMat = document.createElement("td");
-          const imgHtml = item.imageUrl ? `<img class="item-thumb" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" />` : "";
-          tdMat.innerHTML = `<div class="item-cell">${imgHtml}<span><strong>${escapeHtml(item.name)}</strong></span></div>`;
+          const imgSrc = normalizeImageSrc(item.imageUrl);
+          const imgHtml = imgSrc ? `<img class="item-thumb" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.name)}" />` : "";
+          const vendorSub = item.vendor ? `<div class="pdf-meta">Proveedor: ${escapeHtml(item.vendor)}</div>` : "";
+          tdMat.innerHTML = `<div class="item-cell">${imgHtml}<div><strong>${escapeHtml(item.name)}</strong>${vendorSub}</div></div>`;
 
           const tdQty = document.createElement("td");
           tdQty.textContent = `${item.qty ?? 1} ${item.unit || "pza"}`;
@@ -1351,7 +1414,7 @@
           const tdSt = document.createElement("td");
           tdSt.innerHTML = info.delivered
             ? '<span class="best-pill">Entregado</span>'
-            : '<span class="pending-pill">Pendiente</span>';
+            : '<span class="info-pill">Cargado · Pendiente</span>';
 
           const tdNote = document.createElement("td");
           tdNote.textContent = info.note || "—";
@@ -1361,10 +1424,11 @@
         });
       }
 
+      const sigSrc = normalizeImageSrc(del.signature);
       const sigImg = document.getElementById("monSignatureImg");
       const sigEmpty = document.getElementById("monSignatureEmpty");
-      if (del.signature) {
-        sigImg.src = del.signature;
+      if (sigSrc) {
+        sigImg.src = sigSrc;
         sigImg.style.display = "block";
         sigEmpty.style.display = "none";
       } else {
@@ -1373,10 +1437,11 @@
         sigEmpty.style.display = "block";
       }
 
+      const photoSrc = normalizeImageSrc(del.photoData);
       const photoImg = document.getElementById("monPhotoImg");
       const photoEmpty = document.getElementById("monPhotoEmpty");
-      if (del.photoData) {
-        photoImg.src = del.photoData;
+      if (photoSrc) {
+        photoImg.src = photoSrc;
         photoImg.style.display = "block";
         photoEmpty.style.display = "none";
       } else {
@@ -1415,7 +1480,8 @@
         const tr = document.createElement("tr");
 
         const tdName = document.createElement("td");
-        const imgHtml = item.imageUrl ? `<img class="item-thumb" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" />` : "";
+        const imgSrc = normalizeImageSrc(item.imageUrl);
+        const imgHtml = imgSrc ? `<img class="item-thumb" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.name)}" />` : "";
         tdName.innerHTML = `<div class="item-cell">${imgHtml}<div><strong>${escapeHtml(item.name)}</strong><div class="pdf-meta">${escapeHtml(item.unit || "pza")}</div></div></div>`;
 
         const tdQty = document.createElement("td");
@@ -1488,9 +1554,16 @@
       if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
         const d = rows[0].data;
         state.items = Array.isArray(d.items) ? d.items : [];
-        state.deliveries = d.deliveries && typeof d.deliveries === "object"
-          ? d.deliveries
-          : { folio: "", receiverName: "", signature: "", photoData: "", rows: {}, updatedAt: "" };
+        const incomingDel = d.deliveries && typeof d.deliveries === "object" ? d.deliveries : {};
+        const localDel = state.deliveries && typeof state.deliveries === "object" ? state.deliveries : {};
+        state.deliveries = {
+          folio: incomingDel.folio ?? localDel.folio ?? "",
+          receiverName: incomingDel.receiverName ?? localDel.receiverName ?? "",
+          signature: incomingDel.signature || localDel.signature || "",
+          photoData: incomingDel.photoData || localDel.photoData || "",
+          rows: incomingDel.rows && typeof incomingDel.rows === "object" ? incomingDel.rows : (localDel.rows || {}),
+          updatedAt: incomingDel.updatedAt || localDel.updatedAt || ""
+        };
         state.receptions = d.receptions && typeof d.receptions === "object" ? d.receptions : {};
         state.pdfs = Array.isArray(d.pdfs) ? d.pdfs : [];
         state.pdfComparisons = (Array.isArray(d.pdfComparisons) ? d.pdfComparisons : [])
@@ -1506,11 +1579,19 @@
 
     async function pushStateToSupabase() {
       const cfg = getSbConfig();
+      const del = state.deliveries && typeof state.deliveries === "object" ? state.deliveries : {};
       const payload = {
         id: ROW_ID,
         data: {
           items: state.items,
-          deliveries: state.deliveries,
+          deliveries: {
+            folio: del.folio || "",
+            receiverName: del.receiverName || "",
+            signature: del.signature || "",
+            photoData: del.photoData || "",
+            rows: del.rows && typeof del.rows === "object" ? del.rows : {},
+            updatedAt: del.updatedAt || ""
+          },
           receptions: state.receptions,
           usdToMxn: getEffectiveRate(),
           pdfs: state.pdfs.map((p) => ({
@@ -1652,6 +1733,8 @@
           await pushStateToSupabase();
         } catch (_) {}
       });
+
+      document.getElementById("btnSendListToOps").addEventListener("click", sendPlanToDeliveryAndReception);
 
       document.getElementById("btnToggleDebug").addEventListener("click", () => {
         const debugEl = document.getElementById("pdfDebugLog");
