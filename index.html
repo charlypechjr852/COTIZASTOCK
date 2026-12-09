@@ -354,7 +354,7 @@
       <div style="display:flex; flex-direction:column; gap:18px;">
         <section class="card">
           <h2>PDFs de cotizaciones de empresas</h2>
-          <p class="sub">Puedes subir varios PDFs a la vez o ir agregando de uno en uno y asignarlos a cada proveedor.</p>
+          <p class="sub">Elige la empresa y sube su PDF. Puedes subir varios PDFs de distintas empresas y analizarlos juntos.</p>
           <div class="row-2">
             <div>
               <label for="pdfVendorSelect">Empresa de la cotización</label>
@@ -821,7 +821,7 @@
         const sizeTxt = formatBytes(pdf.size);
         const dateTxt = pdf.uploadedAt ? new Date(pdf.uploadedAt).toLocaleString("es-MX") : "";
         const inMem = uploadedPdfFiles.has(pdf.id) || (typeof pdf.dataUrl === "string" && pdf.dataUrl.startsWith("data:application/pdf"));
-        const memTag = inMem ? "Listo para analizar" : "Seleccionar de nuevo si recargaste";
+        const memTag = inMem ? "Listo para analizar" : "Vuelve a seleccionarlo si recargaste";
         info.innerHTML = `<div><strong>${escapeHtml(pdf.vendor || "Proveedor")}</strong> — ${escapeHtml(pdf.name)}</div><div class="pdf-meta">${escapeHtml([sizeTxt, dateTxt, memTag].filter(Boolean).join(" · "))}</div>`;
 
         const actions = document.createElement("div");
@@ -872,7 +872,7 @@
     function isNoiseOrAddressLine(line) {
       const s = String(line || "").trim();
       if (!s) return true;
-      if (/\b(av\.?|ave\.?|avenida|calle|col\.?|colonia|mza\.?|mz\.?|lote|reg\.?|c\.?p\.?|tel\.?|telefono|teléfono|cel\.?|correo|email|rfc|curp|fecha|folio|serie|cotizaci[oó]n|vigencia|condiciones|cr[eé]dito|banco|cuenta|clabe|subtotal|iva|total|p[aá]gina|pagina|entrega|tiempo de entrega|moneda|sub c\/desc|agente|impuestos|vendido a|destino final|detalle del pedido|p\.?u\.?\s*neto|importe|comprobante|pago|cancun|cancún|quintana roo|q\.?roo|supermanzana|sm\s*\d+|l\d+|m\d+|precios sujetos a cambios|observaciones|descuento|factura|remisi[oó]n|nota)\b/i.test(s)) {
+      if (/\b(av\.?|ave\.?|avenida|calle|col\.?|colonia|mza\.?|mz\.?|lote|reg\.?|c\.?p\.?|tel\.?|telefono|teléfono|cel\.?|correo|email|rfc|curp|fecha|folio|serie|cotizaci[oó]n|vigencia|condiciones|cr[eé]dito|banco|cuenta|clabe|subtotal|iva|total|p[aá]gina|pagina|entrega|tiempo de entrega|moneda|sub c\/desc|agente|impuestos|vendido a|destino final|detalle del pedido|p\.?u\.?\s*neto|importe|comprobante|pago|cancun|cancún|quintana roo|q\.?roo|supermanzana|sm\s*\d+|l\d+|m\d+|precios sujetos a cambios|observaciones|descuento|factura|remisi[oó]n|nota|anticipo)\b/i.test(s)) {
         return true;
       }
       if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(s)) return true;
@@ -934,7 +934,7 @@
         const bands = [];
         const sortedByY = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
         for (const token of sortedByY) {
-          let band = bands.find((b) => Math.abs(b.y - token.y) <= 5);
+          let band = bands.find((b) => Math.abs(b.y - token.y) <= 3);
           if (!band) {
             band = { y: token.y, tokens: [] };
             bands.push(band);
@@ -958,12 +958,13 @@
 
         const detailLines = headerY !== null ? lines.filter((ln) => ln.y < headerY - 2) : lines;
 
+        // Cada línea con precio inicia una partida propia (para no absorber otras partidas de distintos formatos)
         const itemBlocks = [];
         let currentBlock = null;
 
         for (const ln of detailLines) {
           if (!ln.text) continue;
-          if (/\b(subtotal|iva|neto|total|precios sujetos a cambios|acepto)\b/i.test(ln.text)) {
+          if (/\b(subtotal|iva|neto|total|precios sujetos a cambios|acepto|observaciones|descuento)\b/i.test(ln.text)) {
             if (currentBlock) {
               itemBlocks.push(currentBlock);
               currentBlock = null;
@@ -973,24 +974,16 @@
           if (isNoiseOrAddressLine(ln.text)) continue;
 
           const hasPrices = /\$\s*\d+(?:,\d{3})*(?:\.\d{1,4})?|\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/.test(ln.text);
-          const startsNewRowWithQtyUnit = /^\d{1,3}\s+\d+(?:\.\d+)?\s+(?:pza|pz|pieza|piezas|tr|m|mt|mts|ml|metro|metros|kg|kilo|kilos|rollo|rollos|caja|cajas|tramo|tramos)\b/i.test(ln.text);
 
-          if (startsNewRowWithQtyUnit) {
+          if (hasPrices) {
             if (currentBlock) itemBlocks.push(currentBlock);
-            currentBlock = { lines: [ln], hasPrices };
-          } else if (hasPrices) {
-            const looksLikeNewItem = currentBlock && currentBlock.hasPrices && /^[A-Z0-9]{2,8}(?:\/[A-Z0-9]+)*-[A-Z0-9-]+/i.test(ln.text);
-            if (looksLikeNewItem) {
-              itemBlocks.push(currentBlock);
-              currentBlock = { lines: [ln], hasPrices: true };
-            } else if (currentBlock) {
-              currentBlock.lines.push(ln);
-              currentBlock.hasPrices = true;
-            } else {
-              currentBlock = { lines: [ln], hasPrices: true };
-            }
+            currentBlock = { lines: [ln], hasPrices: true };
           } else if (currentBlock) {
-            currentBlock.lines.push(ln);
+            // Solo añade líneas de continuación si están muy cerca verticalmente (misma partida multilínea)
+            const lastLn = currentBlock.lines[currentBlock.lines.length - 1];
+            if (lastLn && Math.abs(lastLn.y - ln.y) <= 18) {
+              currentBlock.lines.push(ln);
+            }
           }
         }
         if (currentBlock) itemBlocks.push(currentBlock);
@@ -1011,13 +1004,18 @@
           if (unitQtyMatch) {
             qty = Number(unitQtyMatch[1]) || 1;
             qtyMatchStr = unitQtyMatch[0];
+          } else {
+            const leadQtyMatch = joinedText.match(/^\d{1,3}\s+(\d{1,4}(?:\.\d+)?)\b/);
+            if (leadQtyMatch) {
+              qty = Number(leadQtyMatch[1]) || 1;
+            }
           }
 
           let unitPrice = priceMatches[priceMatches.length - 1];
           if (priceMatches.length >= 2) {
             const prev = priceMatches[priceMatches.length - 2];
             const last = priceMatches[priceMatches.length - 1];
-            if (Math.abs(prev * qty - last) < 0.1 || (qty > 1 && Math.abs((last / qty) - prev) < 0.1)) {
+            if (Math.abs(prev * qty - last) < 0.25) {
               unitPrice = prev;
             } else {
               unitPrice = prev;
@@ -1084,6 +1082,7 @@
       const groups = new Map();
 
       rows.forEach((r) => {
+        if (isNoiseOrAddressLine(r.conceptPdf)) return;
         const pu = Number(r.priceUnitMxn) || 0;
         const qty = Number(r.qty) || 1;
         if (pu <= 0) return;
@@ -1278,6 +1277,7 @@
       const groupBestVendor = new Map();
 
       rows.forEach((r) => {
+        if (isNoiseOrAddressLine(r.conceptPdf)) return;
         const gk = normalizeComparisonKey(r);
         const pu = Number(r.priceUnitMxn) || 0;
         if (pu <= 0) return;
@@ -1287,6 +1287,7 @@
       });
 
       rows.forEach((r) => {
+        if (isNoiseOrAddressLine(r.conceptPdf)) return;
         const vName = (r.vendor || "Proveedor").trim() || "Proveedor";
         const pu = Number(r.priceUnitMxn) || 0;
         const qty = Number(r.qty) || 1;
@@ -1335,7 +1336,8 @@
 
     function renderPdfComparison() {
       const tbody = document.getElementById("pdfCompareBody");
-      const rows = Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [];
+      const rows = (Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [])
+        .filter((r) => !isNoiseOrAddressLine(r.conceptPdf));
 
       if (!rows.length) {
         tbody.innerHTML = '<tr><td colspan="8" class="msg">Sin conceptos comparados aún.</td></tr>';
@@ -1389,8 +1391,11 @@
         el.addEventListener("change", async (ev) => {
           const i = Number(ev.target.dataset.cidx);
           const field = ev.target.dataset.field;
-          if (!state.pdfComparisons[i]) return;
-          state.pdfComparisons[i][field] = (field === "qty" || field === "priceUnitMxn")
+          const targetRow = rows[i];
+          if (!targetRow) return;
+          const realIdx = state.pdfComparisons.indexOf(targetRow);
+          if (realIdx === -1) return;
+          state.pdfComparisons[realIdx][field] = (field === "qty" || field === "priceUnitMxn")
             ? (Number(ev.target.value) || 0)
             : ev.target.value;
           renderPdfComparison();
@@ -1401,7 +1406,10 @@
       tbody.querySelectorAll("[data-del-cidx]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const i = Number(btn.dataset.delCidx);
-          state.pdfComparisons.splice(i, 1);
+          const targetRow = rows[i];
+          if (!targetRow) return;
+          const realIdx = state.pdfComparisons.indexOf(targetRow);
+          if (realIdx !== -1) state.pdfComparisons.splice(realIdx, 1);
           renderPdfComparison();
           await pushStateToSupabase();
         });
@@ -1595,7 +1603,8 @@
           : { folio: "", receiverName: "", signature: "", photoData: "", rows: {}, updatedAt: "" };
         state.receptions = d.receptions && typeof d.receptions === "object" ? d.receptions : {};
         state.pdfs = Array.isArray(d.pdfs) ? d.pdfs : [];
-        state.pdfComparisons = Array.isArray(d.pdfComparisons) ? d.pdfComparisons : [];
+        state.pdfComparisons = (Array.isArray(d.pdfComparisons) ? d.pdfComparisons : [])
+          .filter((r) => !isNoiseOrAddressLine(r.conceptPdf));
         if (typeof d.usdToMxn === "number" && d.usdToMxn > 0) {
           state.usdToMxn = d.usdToMxn;
           document.getElementById("usdRateInput").value = Number(d.usdToMxn).toFixed(4);
@@ -1621,7 +1630,7 @@
             size: p.size,
             uploadedAt: p.uploadedAt
           })),
-          pdfComparisons: state.pdfComparisons
+          pdfComparisons: state.pdfComparisons.filter((r) => !isNoiseOrAddressLine(r.conceptPdf))
         },
         updated_at: new Date().toISOString()
       };
@@ -1764,34 +1773,43 @@
         }
 
         statusEl.textContent = "Extrayendo descripciones completas desde los PDFs...";
-        const previousRows = Array.isArray(state.pdfComparisons) ? [...state.pdfComparisons] : [];
+        const previousRows = (Array.isArray(state.pdfComparisons) ? [...state.pdfComparisons] : [])
+          .filter((r) => !isNoiseOrAddressLine(r.conceptPdf));
         const rebuiltRows = [];
+        const countsByVendor = new Map();
         let processedFiles = 0;
         let skippedNoSource = 0;
 
         for (const pdf of state.pdfs) {
+          const vLabel = pdf.vendor || "Proveedor";
           const source = uploadedPdfFiles.get(pdf.id) || pdf.dataUrl;
           if (!source) {
             skippedNoSource++;
             const kept = previousRows.filter((r) => r.pdfId === pdf.id || (!r.pdfId && r.vendor === pdf.vendor));
             rebuiltRows.push(...kept);
+            countsByVendor.set(vLabel, (countsByVendor.get(vLabel) || 0) + kept.length);
             continue;
           }
           try {
-            const rows = await extractRowsFromPdfFile(source, pdf.vendor || "Proveedor", pdf.id);
+            const rows = await extractRowsFromPdfFile(source, vLabel, pdf.id);
             rebuiltRows.push(...rows);
+            countsByVendor.set(vLabel, (countsByVendor.get(vLabel) || 0) + rows.length);
             processedFiles++;
           } catch (err) {
             console.warn("Error leyendo PDF:", pdf.name, err);
             const kept = previousRows.filter((r) => r.pdfId === pdf.id || (!r.pdfId && r.vendor === pdf.vendor));
             rebuiltRows.push(...kept);
+            countsByVendor.set(vLabel, (countsByVendor.get(vLabel) || 0) + kept.length);
           }
         }
 
-        // Conserva filas manuales que no vinieran de un PDF
         const manualRows = previousRows.filter((r) => r.isManual);
         state.pdfComparisons = [...rebuiltRows, ...manualRows];
         renderPdfComparison();
+
+        const breakdown = Array.from(countsByVendor.entries())
+          .map(([v, c]) => `${v}: ${c} partidas`)
+          .join(" · ");
 
         if (!processedFiles && !rebuiltRows.length) {
           statusEl.textContent = "Los PDFs listados no tienen archivo cargado en esta sesión; selecciónalos de nuevo para leerlos.";
@@ -1801,7 +1819,7 @@
         const extraNote = skippedNoSource
           ? ` (${skippedNoSource} PDF anterior conservó sus partidas; si quieres reanalizarlo, selecciónalo de nuevo).`
           : "";
-        statusEl.textContent = `Listo: ${rebuiltRows.length} partidas en comparativa de ${processedFiles + skippedNoSource} PDF(s).${extraNote}`;
+        statusEl.textContent = `Listo (${breakdown || `${rebuiltRows.length} partidas`}).${extraNote}`;
 
         try {
           await pushStateToSupabase();
