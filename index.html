@@ -903,7 +903,6 @@
       return fullText;
     }
 
-    // Extrae concepto, cantidad y precio unitario real de cada línea del PDF
     function parseLinesToComparison(text, vendor) {
       const results = [];
       const lines = String(text || "")
@@ -1033,7 +1032,6 @@
       return results;
     }
 
-    // Genera una clave canónica de material para comparar aunque cada proveedor escriba distinto su descripción o código
     function buildCanonicalMaterialKey(text) {
       const s = String(text || "")
         .toLowerCase()
@@ -1075,7 +1073,6 @@
       return buildCanonicalMaterialKey(row.conceptPdf);
     }
 
-    // Empareja automáticamente filas de distintos proveedores que correspondan al mismo material
     function autoMatchComparisonRows() {
       const rows = Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [];
       if (!rows.length) return;
@@ -1279,14 +1276,36 @@
 </body>
 </html>`;
 
-      const win = window.open("", "_blank", "noopener,noreferrer");
-      if (win) {
-        win.document.open();
-        win.document.write(htmlDoc);
-        win.document.close();
-      } else {
-        alert("Permite las ventanas emergentes en tu navegador para abrir y guardar el PDF.");
+      let win = null;
+      try {
+        win = window.open("", "_blank");
+      } catch (_) {
+        win = null;
       }
+
+      if (win && win.document) {
+        try {
+          win.document.open();
+          win.document.write(htmlDoc);
+          win.document.close();
+          win.focus();
+          return;
+        } catch (_) {
+          try { win.close(); } catch (__) {}
+        }
+      }
+
+      // Respaldo si el navegador bloquea la ventana emergente o deja about:blank: descarga el reporte listo para abrir/imprimir
+      const blob = new Blob([htmlDoc], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "CotizaStock_Compra_Optima.html";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1200);
+      alert("El navegador bloqueó la ventana emergente; se descargó el reporte listo para abrir o guardar como PDF.");
     }
 
     function renderVendorWinnerSummary(rows, minByGroup) {
@@ -1675,183 +1694,225 @@
         body: JSON.stringify(payload)
       });
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setSyncBadge(true, "Guardado en nube");
+      if (!res.ok) {
+        const txt = await res.text();
+        setSyncBadge(false, "Error al guardar");
+        throw new Error(`Supabase ${res.status}: ${txt}`);
+      }
+      setSyncBadge(true, "Sincronizado");
     }
 
-    document.getElementById("itemName").addEventListener("input", updateLiveThumbnail);
-    document.getElementById("btnAddQuoteRow").addEventListener("click", () => createQuoteRow("Arlux", "", "MXN"));
-    document.getElementById("btnClearForm").addEventListener("click", () => {
-      document.getElementById("itemName").value = "";
-      document.getElementById("itemQty").value = "1";
-      document.getElementById("itemUnit").value = "pza";
-      document.getElementById("adminMsg").textContent = "";
+    function bindEvents() {
+      document.getElementById("itemName").addEventListener("input", updateLiveThumbnail);
+      document.getElementById("btnAddQuoteRow").addEventListener("click", () => createQuoteRow("AEI", "", "MXN"));
+
+      document.getElementById("btnClearForm").addEventListener("click", () => {
+        document.getElementById("itemName").value = "";
+        document.getElementById("itemQty").value = "1";
+        document.getElementById("itemUnit").value = "pza";
+        document.getElementById("adminMsg").textContent = "";
+        resetQuoteRows();
+        updateLiveThumbnail();
+      });
+
+      document.getElementById("btnSaveItem").addEventListener("click", async () => {
+        const msgEl = document.getElementById("adminMsg");
+        const name = document.getElementById("itemName").value.trim();
+        const qty = Math.max(1, parseInt(document.getElementById("itemQty").value, 10) || 1);
+        const unit = document.getElementById("itemUnit").value.trim() || "pza";
+
+        if (!name) {
+          msgEl.textContent = "Escribe el nombre o concepto del material.";
+          return;
+        }
+
+        const quotes = [];
+        document.querySelectorAll("#quoteRowsContainer .quote-row").forEach((row) => {
+          const vendor = row.querySelector(".q-vendor").value;
+          const price = parseFloat(row.querySelector(".q-price").value);
+          const currency = row.querySelector(".q-curr").value;
+          if (Number.isFinite(price) && price > 0) {
+            quotes.push({ vendor, price, currency });
+          }
+        });
+
+        if (!quotes.length) {
+          msgEl.textContent = "Captura al menos una cotización con precio mayor a 0.";
+          return;
+        }
+
+        const rate = getEffectiveRate();
+        const bestQuote = quotes.reduce((acc, q) =>
+          toMXN(q.price, q.currency, rate) < toMXN(acc.price, acc.currency, rate) ? q : acc
+        );
+
+        const newItem = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name,
+          qty,
+          unit,
+          imageUrl: generateAutoMaterialImage(name),
+          quotes,
+          price: Number(bestQuote.price),
+          currency: bestQuote.currency,
+          bestVendor: bestQuote.vendor
+        };
+
+        state.items.push(newItem);
+        renderAll();
+        msgEl.textContent = "Guardando en la nube...";
+
+        try {
+          await pushStateToSupabase();
+          msgEl.textContent = `Material "${name}" guardado y sincronizado (más barato: ${bestQuote.vendor}).`;
+          document.getElementById("itemName").value = "";
+          document.getElementById("itemQty").value = "1";
+          resetQuoteRows();
+          updateLiveThumbnail();
+        } catch (err) {
+          msgEl.textContent = `Guardado local; error al subir: ${err.message}`;
+        }
+      });
+
+      document.getElementById("pdfInput").addEventListener("change", async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        const vendor = getSelectedPdfVendor();
+        const statusEl = document.getElementById("pdfCompareStatus");
+
+        for (const file of files) {
+          const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          uploadedPdfFiles.set(id, file);
+          pdfObjectUrls.set(id, URL.createObjectURL(file));
+
+          const dataUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+            reader.onerror = () => resolve("");
+            reader.readAsDataURL(file);
+          });
+
+          state.pdfs.push({
+            id,
+            vendor,
+            name: file.name,
+            size: file.size,
+            uploadedAt: new Date().toISOString(),
+            dataUrl: file.size <= 1500000 ? dataUrl : ""
+          });
+        }
+
+        renderPdfList();
+        e.target.value = "";
+        statusEl.textContent = `Se agregaron ${files.length} PDF(s) de ${vendor}. Haz clic en "Analizar PDFs y comparar".`;
+        try {
+          await pushStateToSupabase();
+        } catch (_) {}
+      });
+
+      document.getElementById("btnExtractComparePdfs").addEventListener("click", async () => {
+        const statusEl = document.getElementById("pdfCompareStatus");
+        if (!Array.isArray(state.pdfs) || !state.pdfs.length) {
+          statusEl.textContent = "Primero sube uno o más PDFs en el panel superior.";
+          return;
+        }
+
+        statusEl.textContent = "Extrayendo conceptos y precios desde los PDFs...";
+        const extracted = [];
+        let processedFiles = 0;
+
+        for (const pdf of state.pdfs) {
+          const source = uploadedPdfFiles.get(pdf.id) || pdf.dataUrl;
+          if (!source) continue;
+          try {
+            const text = await extractTextFromPdfFile(source);
+            const rows = parseLinesToComparison(text, pdf.vendor || "Proveedor");
+            rows.forEach((r) => {
+              r.matchedItemName = findBestCatalogMatch(r.conceptPdf);
+            });
+            extracted.push(...rows);
+            processedFiles++;
+          } catch (err) {
+            console.warn("Error leyendo PDF:", pdf.name, err);
+          }
+        }
+
+        if (!processedFiles) {
+          statusEl.textContent = "Para leer el contenido de los PDFs en esta sesión, vuelve a seleccionarlos o súbelos aquí.";
+          return;
+        }
+
+        if (!extracted.length) {
+          statusEl.textContent = "Se leyeron los PDFs pero no se detectaron líneas claras con precio; puedes agregar conceptos manuales.";
+          return;
+        }
+
+        state.pdfComparisons = extracted;
+        autoMatchComparisonRows();
+        renderPdfComparison();
+        statusEl.textContent = `Se extrajeron ${extracted.length} partidas de ${processedFiles} PDF(s) y se emparejaron automáticamente entre proveedores.`;
+        try {
+          await pushStateToSupabase();
+        } catch (_) {}
+      });
+
+      document.getElementById("btnExportBestPdf").addEventListener("click", exportBestPurchasePdf);
+
+      document.getElementById("btnAddManualCompareRow").addEventListener("click", async () => {
+        state.pdfComparisons.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          vendor: getSelectedPdfVendor(),
+          conceptPdf: "",
+          matchedItemName: state.items[0] ? state.items[0].name : "",
+          qty: 1,
+          priceUnitMxn: 0
+        });
+        autoMatchComparisonRows();
+        renderPdfComparison();
+        await pushStateToSupabase();
+      });
+
+      document.getElementById("btnClearCompareRows").addEventListener("click", async () => {
+        state.pdfComparisons = [];
+        renderPdfComparison();
+        document.getElementById("pdfCompareStatus").textContent = "Tabla de comparativa de PDFs limpiada.";
+        await pushStateToSupabase();
+      });
+
+      document.getElementById("btnFetchUsd").addEventListener("click", () => fetchUsdToMxn(true));
+      document.getElementById("usdRateInput").addEventListener("change", () => {
+        state.usdToMxn = getEffectiveRate();
+        renderCatalog();
+      });
+
+      document.getElementById("btnSyncNow").addEventListener("click", async () => {
+        setSyncBadge(false, "Sincronizando...");
+        try {
+          await pullStateFromSupabase();
+        } catch (err) {
+          setSyncBadge(false, "Sin conexión");
+          console.error(err);
+        }
+      });
+    }
+
+    (async function init() {
       resetQuoteRows();
       updateLiveThumbnail();
-    });
-
-    document.getElementById("btnSaveItem").addEventListener("click", async () => {
-      const name = document.getElementById("itemName").value.trim();
-      const qty = Math.max(1, Number(document.getElementById("itemQty").value) || 1);
-      const unit = document.getElementById("itemUnit").value.trim() || "pza";
-      const msgEl = document.getElementById("adminMsg");
-
-      if (!name) {
-        msgEl.textContent = "Escribe el nombre o concepto del material.";
-        return;
-      }
-
-      const quotes = [];
-      document.querySelectorAll("#quoteRowsContainer .quote-row").forEach((row) => {
-        const vendor = row.querySelector(".q-vendor")?.value || "Proveedor";
-        const price = Number(row.querySelector(".q-price")?.value);
-        const currency = row.querySelector(".q-curr")?.value || "MXN";
-        if (Number.isFinite(price) && price > 0) {
-          quotes.push({ vendor, price, currency });
-        }
-      });
-
-      const newItem = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name,
-        qty,
-        unit,
-        quotes,
-        imageUrl: generateAutoMaterialImage(name)
-      };
-
-      state.items.push(newItem);
+      bindEvents();
       renderAll();
-      renderPdfComparison();
-
-      try {
-        await pushStateToSupabase();
-        msgEl.textContent = `Material "${name}" guardado y sincronizado.`;
-      } catch (err) {
-        setSyncBadge(false, "Error al guardar");
-        msgEl.textContent = `Guardado local; error al subir a nube: ${err.message}`;
-      }
-    });
-
-    document.getElementById("pdfInput").addEventListener("change", async (e) => {
-      const files = Array.from(e.target.files || []);
-      if (!files.length) return;
-      const vendor = getSelectedPdfVendor();
-
-      for (const file of files) {
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        uploadedPdfFiles.set(id, file);
-        const url = URL.createObjectURL(file);
-        pdfObjectUrls.set(id, url);
-
-        state.pdfs.push({
-          id,
-          vendor,
-          name: file.name,
-          size: file.size,
-          uploadedAt: new Date().toISOString()
-        });
-      }
-
-      renderPdfList();
-      try {
-        await pushStateToSupabase();
-      } catch (_) {}
-    });
-
-    document.getElementById("btnExtractComparePdfs").addEventListener("click", async () => {
-      const statusEl = document.getElementById("pdfCompareStatus");
-      if (!state.pdfs.length) {
-        statusEl.textContent = "Primero selecciona o sube al menos un PDF de cotización.";
-        return;
-      }
-
-      statusEl.textContent = "Analizando PDFs, emparejando materiales y comparando precios...";
-      let addedCount = 0;
-
-      for (const pdfMeta of state.pdfs) {
-        const fileObj = uploadedPdfFiles.get(pdfMeta.id);
-        if (!fileObj) continue;
-        try {
-          const text = await extractTextFromPdfFile(fileObj);
-          const parsed = parseLinesToComparison(text, pdfMeta.vendor);
-          for (const p of parsed) {
-            p.matchedItemName = findBestCatalogMatch(p.conceptPdf);
-            state.pdfComparisons.push(p);
-            addedCount++;
-          }
-        } catch (err) {
-          console.error("Error leyendo PDF:", pdfMeta.name, err);
-        }
-      }
-
-      autoMatchComparisonRows();
-      renderPdfComparison();
-      statusEl.textContent = addedCount > 0
-        ? `Se extrajeron ${addedCount} concepto(s) y se emparejaron automáticamente entre empresas. Usa "Generar PDF de compra óptima" para descargar tu guía.`
-        : "No se detectaron conceptos con precio automático en el PDF.";
-
-      try {
-        await pushStateToSupabase();
-      } catch (_) {}
-    });
-
-    document.getElementById("btnExportBestPdf").addEventListener("click", exportBestPurchasePdf);
-
-    document.getElementById("btnAddManualCompareRow").addEventListener("click", async () => {
-      state.pdfComparisons.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        vendor: getSelectedPdfVendor(),
-        conceptPdf: "",
-        matchedItemName: state.items[0]?.name || "",
-        qty: 1,
-        priceUnitMxn: 0
-      });
-      renderPdfComparison();
-      document.getElementById("pdfCompareStatus").textContent = "Fila manual agregada.";
-      try {
-        await pushStateToSupabase();
-      } catch (_) {}
-    });
-
-    document.getElementById("btnClearCompareRows").addEventListener("click", async () => {
-      state.pdfComparisons = [];
-      renderPdfComparison();
-      document.getElementById("pdfCompareStatus").textContent = "Tabla comparativa limpiada.";
-      try {
-        await pushStateToSupabase();
-      } catch (_) {}
-    });
-
-    document.getElementById("usdRateInput").addEventListener("input", () => {
-      state.usdToMxn = getEffectiveRate();
-      renderCatalog();
-    });
-
-    document.getElementById("btnFetchUsd").addEventListener("click", () => fetchUsdToMxn(true));
-
-    document.getElementById("btnSyncNow").addEventListener("click", async () => {
+      await fetchUsdToMxn(false);
       try {
         await pullStateFromSupabase();
       } catch (err) {
-        setSyncBadge(false, "Sin conexión");
-        alert("No se pudo sincronizar con Supabase: " + err.message);
+        setSyncBadge(false, "Modo local / reintentando");
+        console.warn("Sincronización inicial:", err.message);
       }
-    });
-
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
+      if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("sw.js").catch(() => {});
-      });
-    }
-
-    resetQuoteRows();
-    updateLiveThumbnail();
-    fetchUsdToMxn(false);
-    pullStateFromSupabase().catch(() => {
-      setSyncBadge(false, "Modo local");
-      renderAll();
-    });
+      }
+    })();
   </script>
 </body>
 </html>
+ 
