@@ -315,12 +315,12 @@
           <div>
             <label for="pdfVendorSelect">Empresa de la cotización</label>
             <select id="pdfVendorSelect">
-              <option value="Arlux">Arlux</option>
+              <option value="Arluz">Arluz</option>
               <option value="AME">AME</option>
               <option value="AEI">AEI</option>
               <option value="Dies">Dies</option>
               <option value="Casver">Casver</option>
-              <option value="Centrifugados">Centrifugados</option>
+              <option value="Cenmex">Cenmex</option>
               <option value="Otra">Otra</option>
             </select>
           </div>
@@ -484,6 +484,14 @@
     const pdfObjectUrls = new Map();
     let lastDebugLog = "";
 
+    function normalizeVendorName(name) {
+      const clean = String(name || "").trim();
+      if (!clean) return "Proveedor";
+      if (/^arlux$/i.test(clean)) return "Arluz";
+      if (/^centrifugados$/i.test(clean)) return "Cenmex";
+      return clean;
+    }
+
     function escapeHtml(str) {
       return String(str ?? "")
         .replace(/&/g, "&amp;")
@@ -577,7 +585,7 @@
 
       const valid = quotes
         .map((q) => ({
-          vendor: (q.vendor || "Proveedor").trim(),
+          vendor: normalizeVendorName(q.vendor || "Proveedor"),
           rawPrice: Number(q.price),
           currency: q.currency === "USD" ? "USD" : "MXN",
           mxnUnit: toMXN(q.price, q.currency, rate)
@@ -589,7 +597,7 @@
         const qty = Number(item.qty) || 1;
         return {
           quotes: [],
-          bestVendor: item.vendor || "Sin cotizar",
+          bestVendor: normalizeVendorName(item.vendor || "Sin cotizar"),
           bestUnitMxn: fallbackUnit,
           bestTotalMxn: fallbackUnit * qty,
           worstTotalMxn: fallbackUnit * qty
@@ -616,7 +624,7 @@
     function getSelectedPdfVendor() {
       const sel = document.getElementById("pdfVendorSelect").value;
       const custom = document.getElementById("pdfCustomVendor").value.trim();
-      return sel === "Otra" && custom ? custom : sel;
+      return normalizeVendorName(sel === "Otra" && custom ? custom : sel);
     }
 
     function formatBytes(bytes) {
@@ -635,6 +643,7 @@
 
       listEl.innerHTML = "";
       state.pdfs.forEach((pdf) => {
+        const vendorLabel = normalizeVendorName(pdf.vendor || "Proveedor");
         const div = document.createElement("div");
         div.className = "pdf-item";
 
@@ -643,7 +652,7 @@
         const dateTxt = pdf.uploadedAt ? new Date(pdf.uploadedAt).toLocaleString("es-MX") : "";
         const inMem = uploadedPdfFiles.has(pdf.id) || (typeof pdf.dataUrl === "string" && pdf.dataUrl.startsWith("data:application/pdf"));
         const memTag = inMem ? "Listo para analizar" : "Vuelve a seleccionarlo si recargaste";
-        info.innerHTML = `<div><strong>${escapeHtml(pdf.vendor || "Proveedor")}</strong> — ${escapeHtml(pdf.name)}</div><div class="pdf-meta">${escapeHtml([sizeTxt, dateTxt, memTag].filter(Boolean).join(" · "))}</div>`;
+        info.innerHTML = `<div><strong>${escapeHtml(vendorLabel)}</strong> — ${escapeHtml(pdf.name)}</div><div class="pdf-meta">${escapeHtml([sizeTxt, dateTxt, memTag].filter(Boolean).join(" · "))}</div>`;
 
         const actions = document.createElement("div");
         actions.className = "pdf-actions";
@@ -806,6 +815,7 @@
 
     async function extractRowsFromPdfFile(fileOrDataUrl, vendor, pdfId) {
       if (!window.pdfjsLib) throw new Error("PDF.js no está cargado.");
+      const safeVendor = normalizeVendorName(vendor);
       let typedArray;
       if (fileOrDataUrl instanceof File) {
         const buf = await fileOrDataUrl.arrayBuffer();
@@ -821,7 +831,7 @@
 
       const pdf = await pdfjsLib.getDocument({ data: typedArray }).promise;
       const extracted = [];
-      const debugLines = [`=== ${vendor} (${pdf.numPages} pág.) ===`];
+      const debugLines = [`=== ${safeVendor} (${pdf.numPages} pág.) ===`];
 
       for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
@@ -928,7 +938,7 @@
           extracted.push({
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             pdfId: pdfId || "",
-            vendor: vendor || "Proveedor",
+            vendor: safeVendor,
             conceptPdf: fullDesc,
             qty: qty > 0 ? qty : 1,
             priceUnitMxn: unitPrice
@@ -986,7 +996,7 @@
         }
         const g = groups.get(key);
         g.offers.push({
-          vendor: (r.vendor || "Proveedor").trim() || "Proveedor",
+          vendor: normalizeVendorName(r.vendor || "Proveedor"),
           conceptPdf: displayName,
           qty,
           unitPrice: pu,
@@ -1043,11 +1053,11 @@
         name: p.material,
         qty: p.qty,
         unit: "pza",
-        vendor: p.vendor,
+        vendor: normalizeVendorName(p.vendor),
         price: p.unitPrice,
         currency: "MXN",
         imageUrl: "",
-        quotes: [{ vendor: p.vendor, price: p.unitPrice, currency: "MXN" }]
+        quotes: [{ vendor: normalizeVendorName(p.vendor), price: p.unitPrice, currency: "MXN" }]
       }));
 
       state.items = newItems;
@@ -1213,12 +1223,12 @@
         if (pu <= 0) return;
         const bestPu = minByGroup[gk];
         const isBest = bestPu !== undefined && Math.abs(pu - bestPu) < 0.0001;
-        if (isBest) groupBestVendor.set(gk, (r.vendor || "Proveedor").trim());
+        if (isBest) groupBestVendor.set(gk, normalizeVendorName(r.vendor || "Proveedor"));
       });
 
       rows.forEach((r) => {
         if (isNoiseOrAddressLine(r.conceptPdf)) return;
-        const vName = (r.vendor || "Proveedor").trim() || "Proveedor";
+        const vName = normalizeVendorName(r.vendor || "Proveedor");
         const pu = Number(r.priceUnitMxn) || 0;
         const qty = Number(r.qty) || 1;
         if (pu <= 0) return;
@@ -1291,6 +1301,7 @@
 
       tbody.innerHTML = "";
       rows.forEach((r, idx) => {
+        const vendorVal = normalizeVendorName(r.vendor);
         const key = normalizeComparisonKey(r);
         const bestUnit = minByGroup[key];
         const hasComparison = (countByGroup[key] || 0) > 1;
@@ -1312,7 +1323,7 @@
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td><input type="text" value="${escapeHtml(r.vendor)}" data-cidx="${idx}" data-field="vendor" style="width:115px;" /></td>
+          <td><input type="text" value="${escapeHtml(vendorVal)}" data-cidx="${idx}" data-field="vendor" style="width:115px;" /></td>
           <td><input type="text" value="${escapeHtml(r.conceptPdf)}" data-cidx="${idx}" data-field="conceptPdf" style="width:100%;min-width:340px;" /></td>
           <td><input type="number" step="any" min="0.01" value="${qty}" data-cidx="${idx}" data-field="qty" style="width:76px;" /></td>
           <td><input type="number" step="0.01" min="0" value="${pu}" data-cidx="${idx}" data-field="priceUnitMxn" style="width:105px;" /></td>
@@ -1332,9 +1343,13 @@
           if (!targetRow) return;
           const realIdx = state.pdfComparisons.indexOf(targetRow);
           if (realIdx === -1) return;
-          state.pdfComparisons[realIdx][field] = (field === "qty" || field === "priceUnitMxn")
-            ? (Number(ev.target.value) || 0)
-            : ev.target.value;
+          if (field === "qty" || field === "priceUnitMxn") {
+            state.pdfComparisons[realIdx][field] = Number(ev.target.value) || 0;
+          } else if (field === "vendor") {
+            state.pdfComparisons[realIdx][field] = normalizeVendorName(ev.target.value);
+          } else {
+            state.pdfComparisons[realIdx][field] = ev.target.value;
+          }
           renderPdfComparison();
           await pushStateToSupabase();
         });
@@ -1405,7 +1420,8 @@
           const tdMat = document.createElement("td");
           const imgSrc = normalizeImageSrc(item.imageUrl);
           const imgHtml = imgSrc ? `<img class="item-thumb" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.name)}" />` : "";
-          const vendorSub = item.vendor ? `<div class="pdf-meta">Proveedor: ${escapeHtml(item.vendor)}</div>` : "";
+          const vendorName = item.vendor ? normalizeVendorName(item.vendor) : "";
+          const vendorSub = vendorName ? `<div class="pdf-meta">Proveedor: ${escapeHtml(vendorName)}</div>` : "";
           tdMat.innerHTML = `<div class="item-cell">${imgHtml}<div><strong>${escapeHtml(item.name)}</strong>${vendorSub}</div></div>`;
 
           const tdQty = document.createElement("td");
@@ -1540,73 +1556,77 @@
       renderDeliveryMonitor();
     }
 
+    function normalizeLoadedState(d) {
+      state.items = Array.isArray(d.items)
+        ? d.items.map((it) => ({
+            ...it,
+            vendor: it.vendor ? normalizeVendorName(it.vendor) : it.vendor,
+            quotes: Array.isArray(it.quotes)
+              ? it.quotes.map((q) => ({ ...q, vendor: normalizeVendorName(q.vendor) }))
+              : it.quotes
+          }))
+        : [];
+
+      state.deliveries = d.deliveries && typeof d.deliveries === "object"
+        ? {
+            folio: d.deliveries.folio || "",
+            receiverName: d.deliveries.receiverName || "",
+            signature: d.deliveries.signature || "",
+            photoData: d.deliveries.photoData || "",
+            rows: d.deliveries.rows && typeof d.deliveries.rows === "object" ? d.deliveries.rows : {},
+            updatedAt: d.deliveries.updatedAt || ""
+          }
+        : { folio: "", receiverName: "", signature: "", photoData: "", rows: {}, updatedAt: "" };
+
+      state.receptions = d.receptions && typeof d.receptions === "object" ? d.receptions : {};
+      if (typeof d.usdToMxn === "number" && d.usdToMxn > 0) {
+        state.usdToMxn = d.usdToMxn;
+        document.getElementById("usdRateInput").value = state.usdToMxn.toFixed(4);
+      }
+
+      state.pdfs = Array.isArray(d.pdfs)
+        ? d.pdfs.map((p) => ({ ...p, vendor: normalizeVendorName(p.vendor || "Proveedor") }))
+        : [];
+
+      state.pdfComparisons = Array.isArray(d.pdfComparisons)
+        ? d.pdfComparisons
+            .filter((c) => !isNoiseOrAddressLine(c.conceptPdf))
+            .map((c) => ({ ...c, vendor: normalizeVendorName(c.vendor || "Proveedor") }))
+        : [];
+    }
+
     async function pullStateFromSupabase() {
       const cfg = getSbConfig();
       const url = `${cfg.url}/rest/v1/main?id=eq.${encodeURIComponent(ROW_ID)}&select=id,data,updated_at`;
       const res = await fetch(url, {
         headers: {
           apikey: cfg.anonKey,
-          Authorization: `Bearer ${cfg.anonKey}`
+          Authorization: `Bearer ${cfg.anonKey}`,
+          "Cache-Control": "no-cache"
         }
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const rows = await res.json();
       if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
-        const d = rows[0].data;
-        state.items = Array.isArray(d.items) ? d.items : [];
-        const incomingDel = d.deliveries && typeof d.deliveries === "object" ? d.deliveries : {};
-        const localDel = state.deliveries && typeof state.deliveries === "object" ? state.deliveries : {};
-        state.deliveries = {
-          folio: incomingDel.folio ?? localDel.folio ?? "",
-          receiverName: incomingDel.receiverName ?? localDel.receiverName ?? "",
-          signature: incomingDel.signature || localDel.signature || "",
-          photoData: incomingDel.photoData || localDel.photoData || "",
-          rows: incomingDel.rows && typeof incomingDel.rows === "object" ? incomingDel.rows : (localDel.rows || {}),
-          updatedAt: incomingDel.updatedAt || localDel.updatedAt || ""
-        };
-        state.receptions = d.receptions && typeof d.receptions === "object" ? d.receptions : {};
-        state.pdfs = Array.isArray(d.pdfs) ? d.pdfs : [];
-        state.pdfComparisons = (Array.isArray(d.pdfComparisons) ? d.pdfComparisons : [])
-          .filter((r) => !isNoiseOrAddressLine(r.conceptPdf));
-        if (typeof d.usdToMxn === "number" && d.usdToMxn > 0) {
-          state.usdToMxn = d.usdToMxn;
-          document.getElementById("usdRateInput").value = Number(d.usdToMxn).toFixed(4);
-        }
+        normalizeLoadedState(rows[0].data);
       }
-      setSyncBadge(true, "Sincronizado");
       renderAll();
+      setSyncBadge(true, "Sincronizado");
     }
 
     async function pushStateToSupabase() {
       const cfg = getSbConfig();
-      const del = state.deliveries && typeof state.deliveries === "object" ? state.deliveries : {};
-      const payload = {
-        id: ROW_ID,
-        data: {
-          items: state.items,
-          deliveries: {
-            folio: del.folio || "",
-            receiverName: del.receiverName || "",
-            signature: del.signature || "",
-            photoData: del.photoData || "",
-            rows: del.rows && typeof del.rows === "object" ? del.rows : {},
-            updatedAt: del.updatedAt || ""
-          },
-          receptions: state.receptions,
-          usdToMxn: getEffectiveRate(),
-          pdfs: state.pdfs.map((p) => ({
-            id: p.id,
-            vendor: p.vendor,
-            name: p.name,
-            size: p.size,
-            uploadedAt: p.uploadedAt
-          })),
-          pdfComparisons: state.pdfComparisons.filter((r) => !isNoiseOrAddressLine(r.conceptPdf))
-        },
-        updated_at: new Date().toISOString()
+      const data = {
+        items: state.items,
+        deliveries: state.deliveries,
+        receptions: state.receptions,
+        usdToMxn: getEffectiveRate(),
+        pdfs: state.pdfs.map((p) => ({ ...p, vendor: normalizeVendorName(p.vendor) })),
+        pdfComparisons: state.pdfComparisons.map((c) => ({ ...c, vendor: normalizeVendorName(c.vendor) }))
       };
 
-      const res = await fetch(`${cfg.url}/rest/v1/main?on_conflict=id`, {
+      const url = `${cfg.url}/rest/v1/main?on_conflict=id`;
+      const res = await fetch(url, {
         method: "POST",
         headers: {
           apikey: cfg.anonKey,
@@ -1614,187 +1634,139 @@
           "Content-Type": "application/json",
           Prefer: "resolution=merge-duplicates,return=representation"
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify([{
+          id: ROW_ID,
+          data,
+          updated_at: new Date().toISOString()
+        }])
       });
-
       if (!res.ok) {
         const txt = await res.text();
-        setSyncBadge(false, "Error al guardar");
-        throw new Error(`Supabase ${res.status}: ${txt}`);
+        throw new Error(`HTTP ${res.status}: ${txt}`);
       }
       setSyncBadge(true, "Sincronizado");
     }
 
-    function bindEvents() {
-      document.getElementById("pdfInput").addEventListener("change", async (e) => {
-        const files = Array.from(e.target.files || []);
-        if (!files.length) return;
-        const vendor = getSelectedPdfVendor();
-        const statusEl = document.getElementById("pdfCompareStatus");
+    document.getElementById("pdfInput").addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const vendor = getSelectedPdfVendor();
+      const nowIso = new Date().toISOString();
 
-        for (const file of files) {
-          const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-          uploadedPdfFiles.set(id, file);
-          pdfObjectUrls.set(id, URL.createObjectURL(file));
-
-          let dataUrl = "";
-          if (file.size <= 3500000) {
-            dataUrl = await new Promise((resolve) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
-              reader.onerror = () => resolve("");
-              reader.readAsDataURL(file);
-            });
-          }
-
-          state.pdfs.push({
-            id,
-            vendor,
-            name: file.name,
-            size: file.size,
-            uploadedAt: new Date().toISOString(),
-            dataUrl
-          });
-        }
-
-        renderPdfList();
-        e.target.value = "";
-        statusEl.textContent = `Se agregaron ${files.length} PDF(s) de ${vendor}. Haz clic en "Analizar PDFs y comparar".`;
-        try {
-          await pushStateToSupabase();
-        } catch (_) {}
-      });
-
-      document.getElementById("btnExtractComparePdfs").addEventListener("click", async () => {
-        const statusEl = document.getElementById("pdfCompareStatus");
-        const debugEl = document.getElementById("pdfDebugLog");
-        lastDebugLog = "";
-
-        if (!Array.isArray(state.pdfs) || !state.pdfs.length) {
-          statusEl.textContent = "Primero sube uno o más PDFs en el panel superior.";
-          return;
-        }
-
-        statusEl.textContent = "Extrayendo descripciones completas y cantidades desde los PDFs...";
-        const previousRows = (Array.isArray(state.pdfComparisons) ? [...state.pdfComparisons] : [])
-          .filter((r) => !isNoiseOrAddressLine(r.conceptPdf));
-        const rebuiltRows = [];
-        const countsByVendor = new Map();
-        let processedFiles = 0;
-        let skippedNoSource = 0;
-
-        for (const pdf of state.pdfs) {
-          const vLabel = pdf.vendor || "Proveedor";
-          const source = uploadedPdfFiles.get(pdf.id) || pdf.dataUrl;
-          if (!source) {
-            skippedNoSource++;
-            const kept = previousRows.filter((r) => r.pdfId === pdf.id || (!r.pdfId && r.vendor === pdf.vendor));
-            rebuiltRows.push(...kept);
-            countsByVendor.set(vLabel, (countsByVendor.get(vLabel) || 0) + kept.length);
-            continue;
-          }
-          try {
-            const rows = await extractRowsFromPdfFile(source, vLabel, pdf.id);
-            rebuiltRows.push(...rows);
-            countsByVendor.set(vLabel, (countsByVendor.get(vLabel) || 0) + rows.length);
-            processedFiles++;
-          } catch (err) {
-            console.warn("Error leyendo PDF:", pdf.name, err);
-            lastDebugLog += `\nError en ${pdf.name}: ${err.message}`;
-            const kept = previousRows.filter((r) => r.pdfId === pdf.id || (!r.pdfId && r.vendor === pdf.vendor));
-            rebuiltRows.push(...kept);
-            countsByVendor.set(vLabel, (countsByVendor.get(vLabel) || 0) + kept.length);
-          }
-        }
-
-        const manualRows = previousRows.filter((r) => r.isManual);
-        state.pdfComparisons = [...rebuiltRows, ...manualRows];
-        renderPdfComparison();
-
-        if (lastDebugLog) {
-          debugEl.textContent = lastDebugLog;
-        }
-
-        const breakdown = Array.from(countsByVendor.entries())
-          .map(([v, c]) => `${v}: ${c} partidas`)
-          .join(" · ");
-
-        if (!processedFiles && !rebuiltRows.length) {
-          statusEl.textContent = "Los PDFs listados no tienen archivo cargado en esta sesión; selecciónalos de nuevo para leerlos.";
-          return;
-        }
-
-        const extraNote = skippedNoSource
-          ? ` (${skippedNoSource} PDF anterior conservó sus partidas; si quieres reanalizarlo, selecciónalo de nuevo).`
-          : "";
-        statusEl.textContent = `Listo (${breakdown || `${rebuiltRows.length} partidas`}).${extraNote}`;
-
-        try {
-          await pushStateToSupabase();
-        } catch (_) {}
-      });
-
-      document.getElementById("btnSendListToOps").addEventListener("click", sendPlanToDeliveryAndReception);
-
-      document.getElementById("btnToggleDebug").addEventListener("click", () => {
-        const debugEl = document.getElementById("pdfDebugLog");
-        if (!debugEl.textContent) {
-          debugEl.textContent = lastDebugLog || "Aún no se ha ejecutado el análisis de PDFs en esta sesión.";
-        }
-        debugEl.style.display = debugEl.style.display === "block" ? "none" : "block";
-      });
-
-      document.getElementById("btnExportBestPdf").addEventListener("click", exportBestPurchasePdf);
-
-      document.getElementById("btnAddManualCompareRow").addEventListener("click", async () => {
-        state.pdfComparisons.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          isManual: true,
-          vendor: getSelectedPdfVendor(),
-          conceptPdf: "",
-          qty: 1,
-          priceUnitMxn: 0
+      for (const file of files) {
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        uploadedPdfFiles.set(id, file);
+        state.pdfs.push({
+          id,
+          name: file.name,
+          size: file.size,
+          vendor,
+          uploadedAt: nowIso
         });
-        renderPdfComparison();
+      }
+
+      e.target.value = "";
+      renderPdfList();
+      try {
         await pushStateToSupabase();
-      });
+      } catch (err) {
+        console.warn("Error guardando PDFs en nube:", err);
+      }
+    });
 
-      document.getElementById("btnClearCompareRows").addEventListener("click", async () => {
-        state.pdfComparisons = [];
-        renderPdfComparison();
-        document.getElementById("pdfCompareStatus").textContent = "Tabla de comparativa de PDFs limpiada.";
-        await pushStateToSupabase();
-      });
+    document.getElementById("btnExtractComparePdfs").addEventListener("click", async () => {
+      const statusEl = document.getElementById("pdfCompareStatus");
+      lastDebugLog = "";
+      document.getElementById("pdfDebugLog").textContent = "";
 
-      document.getElementById("btnFetchUsd").addEventListener("click", () => fetchUsdToMxn(true));
-      document.getElementById("usdRateInput").addEventListener("change", () => {
-        state.usdToMxn = getEffectiveRate();
-        renderCatalog();
-      });
+      if (!state.pdfs.length) {
+        statusEl.textContent = "Primero selecciona uno o más PDFs en el panel izquierdo.";
+        return;
+      }
 
-      document.getElementById("btnSyncNow").addEventListener("click", async () => {
-        setSyncBadge(false, "Sincronizando...");
+      statusEl.textContent = "Analizando PDFs y extrayendo partidas...";
+      let totalAdded = 0;
+
+      for (const pdf of state.pdfs) {
+        const vendor = normalizeVendorName(pdf.vendor || "Proveedor");
+        const source = uploadedPdfFiles.get(pdf.id) || pdf.dataUrl;
+        if (!source) continue;
         try {
-          await pullStateFromSupabase();
+          const rows = await extractRowsFromPdfFile(source, vendor, pdf.id);
+          state.pdfComparisons = state.pdfComparisons.filter((r) => r.pdfId !== pdf.id);
+          state.pdfComparisons.push(...rows);
+          totalAdded += rows.length;
         } catch (err) {
-          setSyncBadge(false, "Sin conexión");
-          console.error(err);
+          lastDebugLog += `\n[Error en ${pdf.name}]: ${err.message}`;
         }
+      }
+
+      document.getElementById("pdfDebugLog").textContent = lastDebugLog || "Sin registros de depuración.";
+      renderPdfComparison();
+      statusEl.textContent = totalAdded > 0
+        ? `Listo: se extrajeron y compararon ${totalAdded} partidas.`
+        : "No se encontraron partidas con precio en los PDFs seleccionados (revisa 'Ver texto leído').";
+
+      try {
+        await pushStateToSupabase();
+      } catch (err) {
+        console.warn("Error guardando comparativa:", err);
+      }
+    });
+
+    document.getElementById("btnSendListToOps").addEventListener("click", sendPlanToDeliveryAndReception);
+    document.getElementById("btnExportBestPdf").addEventListener("click", exportBestPurchasePdf);
+
+    document.getElementById("btnToggleDebug").addEventListener("click", () => {
+      const box = document.getElementById("pdfDebugLog");
+      box.style.display = box.style.display === "block" ? "none" : "block";
+    });
+
+    document.getElementById("btnAddManualCompareRow").addEventListener("click", async () => {
+      state.pdfComparisons.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        pdfId: "",
+        vendor: getSelectedPdfVendor(),
+        conceptPdf: "Nuevo material",
+        qty: 1,
+        priceUnitMxn: 0
       });
+      renderPdfComparison();
+      await pushStateToSupabase();
+    });
+
+    document.getElementById("btnClearCompareRows").addEventListener("click", async () => {
+      state.pdfComparisons = [];
+      renderPdfComparison();
+      await pushStateToSupabase();
+    });
+
+    document.getElementById("btnFetchUsd").addEventListener("click", () => fetchUsdToMxn(true));
+    document.getElementById("usdRateInput").addEventListener("change", () => {
+      state.usdToMxn = getEffectiveRate();
+      renderCatalog();
+    });
+
+    document.getElementById("btnSyncNow").addEventListener("click", async () => {
+      setSyncBadge(false, "Sincronizando...");
+      try {
+        await pullStateFromSupabase();
+      } catch (err) {
+        setSyncBadge(false, `Error: ${err.message}`);
+      }
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
     }
 
     (async function init() {
-      bindEvents();
-      renderAll();
       await fetchUsdToMxn(false);
       try {
         await pullStateFromSupabase();
       } catch (err) {
-        setSyncBadge(false, "Modo local / reintentando");
-        console.warn("Sincronización inicial:", err.message);
-      }
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("sw.js").catch(() => {});
+        setSyncBadge(false, `Sin conexión (${err.message})`);
+        renderAll();
       }
     })();
   </script>
