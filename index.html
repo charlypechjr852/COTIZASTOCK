@@ -955,10 +955,50 @@
         .toLowerCase()
         .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
+      const kvMatch = s.match(/\b(15|25|35)\s*kv\b/);
+      const kv = kvMatch ? `${kvMatch[1]}kv` : "";
+
+      const ampMatch = s.match(/\b(200|600)\s*a(?:mp)?\b/);
+      const amp = ampMatch ? `${ampMatch[1]}a` : "";
+
+      let cal = "";
+      if (/\b(?:300\s*(?:a|-)\s*500|350\s*-\s*500)\b/.test(s)) cal = "300_500";
+      else if (/\b500\s*-\s*1000\b/.test(s)) cal = "500_1000";
+      else if (/\b(?:350\s*-\s*1000|rango\s*c)\b/.test(s)) cal = "350_1000";
+      else if (/\b(?:750|250\s*-\s*500|300\s*-\s*350)\b/.test(s) && !/300\s*(?:a|-)\s*500/.test(s)) cal = "750";
+      else if (/\b(?:500|250\s*-\s*350)\b/.test(s) && !/300\s*(?:a|-)\s*500/.test(s) && !/500\s*-\s*1000/.test(s)) cal = "500";
+
+      if (/terminal/.test(s) && (/termoc|frio|unipolar|ext|int/.test(s) || kv || cal)) {
+        const tipo = /frio/.test(s) ? "frio" : "termoc";
+        return `mt:terminal_${tipo}:${kv}:${cal || amp}`;
+      }
+      if (/adaptador/.test(s) && (/tierra|sadp/.test(s) || kv || cal)) {
+        const sub = /sadp-?g|750/.test(s) ? "g_750" : (/sadp-?f|500/.test(s) ? "f_500" : cal);
+        return `mt:adaptador_tierra:${kv}:${sub}`;
+      }
+      if (/indicador/.test(s) && (/falla|pathfinder|stvt|cooper/.test(s) || kv)) {
+        return `mt:indicador_falla:${amp || "200_600a"}`;
+      }
+      if (/cuerpo\s*en\s*t/.test(s)) {
+        return `mt:cuerpo_t:${kv || "15_25kv"}:${amp || "600a"}`;
+      }
+      if (/perno/.test(s) && (/roscado|stud|cuerpo|boquilla/.test(s) || kv)) {
+        return `mt:perno_roscado:${kv || "15_25kv"}`;
+      }
+      if (/tapon/.test(s) && /boquilla|dic600/.test(s)) {
+        return `mt:tapon_boquilla:${kv || "15_25kv"}`;
+      }
+      if (/tapon/.test(s) && (/aislado|cuerpo|ip600/.test(s) || kv)) {
+        return `mt:tapon_cuerpo_t:${kv || "15_25kv"}:${amp || "600a"}`;
+      }
+      if (/cable|conductor|xlp|thhw|thw/.test(s)) {
+        const cableCal = (s.match(/\b(?:cal\.?\s*)?(750|500|350|250|4\/0|3\/0|2\/0|1\/0|[2468])\b/) || [])[1] || "";
+        return `fam:cable:${kv}:${cableCal}`;
+      }
+
       if (/interruptor|breaker|pastilla|qo240|din|ops240/.test(s)) return "fam:interruptor";
       if (/cemento|pegamento/.test(s) && /pvc/.test(s)) return "fam:cemento_pegamento_pvc";
       if (/tubo|tuberia|tubería|conduit/.test(s) && /pvc/.test(s)) return "fam:tubo_pvc";
-      if (/cable|conductor|thhw|thw/.test(s)) return "fam:cable";
       if (/cinta|aislante|tem-?flex|vinil/.test(s)) return "fam:cinta_aislante";
       if (/cincho|collarin/.test(s)) return "fam:cincho";
       if (/varilla|coperweld/.test(s) && !/conector/.test(s)) return "fam:varilla_tierra";
@@ -971,7 +1011,7 @@
         .replace(/\b[a-z]{2,6}-\d+[a-z0-9-]*\b/g, " ")
         .replace(/[^a-z0-9\s]/g, " ")
         .split(/\s+/)
-        .filter((w) => w.length >= 3 && !/^(pza|pz|pieza|piezas|mts|ml|metro|metros|rollo|caja|tramo|para|con|de|del|la|el|los|las|tipo|marca|negro|negra|blanco|blanca|iusa|sqd|square|barreto)$/.test(w));
+        .filter((w) => w.length >= 3 && !/^(pza|pz|pieza|piezas|mts|ml|metro|metros|rollo|caja|tramo|para|con|de|del|la|el|los|las|tipo|marca|negro|negra|blanco|blanca|iusa|sqd|square|barreto|chardon|raychem|cooper|sigla|disponibles|ninguno|habil|habiles|dias|dia|spv|mca|cod)$/.test(w));
 
       return "gen:" + words.slice(0, 4).join(" ");
     }
@@ -991,17 +1031,27 @@
         if (pu <= 0) return;
         const key = normalizeComparisonKey(r);
         const displayName = (r.conceptPdf || "Material").trim();
+        const vendorName = normalizeVendorName(r.vendor || "Proveedor");
+
         if (!groups.has(key)) {
           groups.set(key, { key, name: displayName, offers: [] });
         }
         const g = groups.get(key);
-        g.offers.push({
-          vendor: normalizeVendorName(r.vendor || "Proveedor"),
+
+        const existingVendorIdx = g.offers.findIndex((o) => o.vendor === vendorName);
+        const offerObj = {
+          vendor: vendorName,
           conceptPdf: displayName,
           qty,
           unitPrice: pu,
           totalPrice: pu * qty
-        });
+        };
+
+        if (existingVendorIdx === -1) {
+          g.offers.push(offerObj);
+        } else if (pu < g.offers[existingVendorIdx].unitPrice) {
+          g.offers[existingVendorIdx] = offerObj;
+        }
       });
 
       const picks = [];
@@ -1015,7 +1065,7 @@
         const savingsVsNext = secondBest ? Math.max(0, (secondBest.unitPrice - winner.unitPrice) * winner.qty) : 0;
 
         picks.push({
-          material: g.name,
+          material: winner.conceptPdf,
           conceptPdf: winner.conceptPdf,
           vendor: winner.vendor,
           qty: winner.qty,
