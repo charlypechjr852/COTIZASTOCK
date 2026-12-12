@@ -272,7 +272,7 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 0.78rem;
       color: #cbd5e1;
-      max-height: 220px;
+      max-height: 240px;
       overflow: auto;
       white-space: pre-wrap;
       display: none;
@@ -283,8 +283,8 @@
   <div class="container">
     <header>
       <div>
-        <h1>CotizaStock — Panel Admin <span style="font-size:0.75rem;color:#38bdf8;">v2.7</span></h1>
-        <p>Comparador de cotizaciones PDF entre proveedores y monitoreo de entregas</p>
+        <h1>CotizaStock — Panel Admin <span style="font-size:0.75rem;color:#38bdf8;">v2.9</span></h1>
+        <p>Comparador de cotizaciones PDF entre proveedores (convertido a MXN) y monitoreo de entregas</p>
       </div>
       <div class="header-actions">
         <span id="syncBadge" class="badge-warn">Conectando...</span>
@@ -310,7 +310,7 @@
     <div class="grid-2">
       <section class="card">
         <h2>PDFs de cotizaciones de empresas</h2>
-        <p class="sub">Elige la empresa y sube su PDF. Puedes subir varios PDFs de distintas empresas y analizarlos juntos.</p>
+        <p class="sub">Elige la empresa y sube su PDF. Si la cotización viene en dólares (USD), se convierte automáticamente a MXN con el tipo de cambio de arriba.</p>
         <div class="row-2">
           <div>
             <label for="pdfVendorSelect">Empresa de la cotización</label>
@@ -352,12 +352,13 @@
       <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
         <div>
           <h2>Comparativa de materiales desde PDFs</h2>
-          <p class="sub">Compara partidas entre proveedores, detecta quién da el mejor precio unitario, envía la lista a Entrega/Recepción o genera el PDF.</p>
+          <p class="sub">Todo se expresa en MXN para comparar parejo. Puedes cambiar moneda por fila (MXN/USD), enviar a Entrega/Recepción o generar los PDFs.</p>
         </div>
         <div class="header-actions">
           <button id="btnExtractComparePdfs" type="button">Analizar PDFs y comparar</button>
           <button id="btnSendListToOps" class="ok-btn" type="button">Cargar lista a Entrega y Recepción</button>
           <button id="btnExportBestPdf" class="secondary" type="button">Generar PDF de compra óptima</button>
+          <button id="btnExportHighestPdf" class="secondary" type="button">Generar PDF de precios más altos</button>
           <button id="btnToggleDebug" class="secondary" type="button">Ver texto leído</button>
           <button id="btnAddManualCompareRow" class="secondary" type="button">+ Agregar concepto manual</button>
           <button id="btnClearCompareRows" class="danger" type="button">Limpiar tabla</button>
@@ -379,7 +380,9 @@
               <th>Proveedor</th>
               <th>Descripción completa del material</th>
               <th>Cant.</th>
-              <th>P. Unit. PDF (MXN)</th>
+              <th>P. Unit. PDF</th>
+              <th>Moneda</th>
+              <th>P. Unit. (MXN)</th>
               <th>Importe MXN</th>
               <th>Mejor P. Unit.</th>
               <th>Estado</th>
@@ -387,7 +390,7 @@
             </tr>
           </thead>
           <tbody id="pdfCompareBody">
-            <tr><td colspan="8" class="msg">Sin conceptos comparados aún.</td></tr>
+            <tr><td colspan="10" class="msg">Sin conceptos comparados aún.</td></tr>
           </tbody>
         </table>
       </div>
@@ -533,6 +536,17 @@
       return currency === "USD" ? p * rate : p;
     }
 
+    function getRowUnitMxn(row, rate) {
+      const raw = Number(row.priceUnitMxn) || 0;
+      const curr = row.currency === "USD" ? "USD" : "MXN";
+      return toMXN(raw, curr, rate);
+    }
+
+    function detectUsdCurrency(text) {
+      const s = String(text || "");
+      return /\b(?:usd|u\.?s\.?d\.?|dlls?|dls?|dolares|dólares|us\$)\b/i.test(s);
+    }
+
     async function fetchUsdToMxn(force = false) {
       const fxStatus = document.getElementById("fxStatus");
       if (!force) {
@@ -593,7 +607,7 @@
         .filter((q) => Number.isFinite(q.rawPrice) && q.rawPrice > 0);
 
       if (!valid.length) {
-        const fallbackUnit = Number(item.price) || 0;
+        const fallbackUnit = toMXN(Number(item.price) || 0, item.currency || "MXN", rate);
         const qty = Number(item.qty) || 1;
         return {
           quotes: [],
@@ -702,7 +716,7 @@
     function isNoiseOrAddressLine(line) {
       const s = String(line || "").trim();
       if (!s) return true;
-      if (/\b(av\.?|ave\.?|avenida|calle|col\.?|colonia|mza\.?|mz\.?|lote|reg\.?|c\.?p\.?|tel\.?|telefono|teléfono|cel\.?|correo|email|rfc|curp|fecha|folio|serie|cotizaci[oó]n|vigencia|condiciones|cr[eé]dito|banco|cuenta|clabe|subtotal|iva|total|p[aá]gina|pagina|entrega|tiempo de entrega|moneda|sub c\/desc|agente|impuestos|vendido a|destino final|detalle del pedido|p\.?u\.?\s*neto|importe|comprobante|pago|cancun|cancún|quintana roo|q\.?roo|supermanzana|sm\s*\d+|l\d+|m\d+|precios sujetos a cambios|observaciones|descuento|factura|remisi[oó]n|nota|anticipo)\b/i.test(s)) {
+      if (/^(?:av\.?|ave\.?|avenida|calle|col\.?|colonia|mza\.?|mz\.?|lote|reg\.?|c\.?p\.?|tel\.?|telefono|teléfono|cel\.?|correo|email|rfc|curp|fecha|folio|serie|cotizaci[oó]n|vigencia|condiciones|cr[eé]dito|banco|cuenta|clabe|subtotal|iva|total|p[aá]gina|pagina|entrega|tiempo de entrega|moneda|sub c\/desc|agente|impuestos|vendido a|destino final|detalle del pedido|p\.?u\.?\s*neto|importe|comprobante|pago|cancun|cancún|quintana roo|q\.?roo|supermanzana|sm\s*\d+|precios sujetos a cambios|observaciones|descuento|factura|remisi[oó]n|nota|anticipo)\b/i.test(s)) {
         return true;
       }
       if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(s)) return true;
@@ -711,6 +725,7 @@
 
     function buildCompleteDescription(rawText, qtyVal) {
       let s = String(rawText || "")
+        .replace(/\b(?:usd|u\.?s\.?d\.?|dlls?|dls?|dolares|dólares|mxn)\b/gi, " ")
         .replace(/\$\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?/g, " ")
         .replace(/\b\d{1,3}(?:,\d{3})*\.\d{2,4}\b/g, " ")
         .replace(/\b\d{1,2}\s*%\b/g, " ")
@@ -759,7 +774,7 @@
               dist: Math.abs(t.x - cantColX)
             };
           })
-          .filter((c) => Number.isFinite(c.val) && c.val > 0 && c.val < 100000 && c.dist <= 38)
+          .filter((c) => Number.isFinite(c.val) && c.val > 0 && c.val < 100000 && c.dist <= 44)
           .sort((a, b) => a.dist - b.dist);
 
         if (candidates.length) {
@@ -831,12 +846,13 @@
 
       const pdf = await pdfjsLib.getDocument({ data: typedArray }).promise;
       const extracted = [];
-      const debugLines = [`=== ${safeVendor} (${pdf.numPages} pág.) ===`];
+
+      const pagesData = [];
+      let fullDocText = "";
 
       for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
         const content = await page.getTextContent();
-
         const items = content.items
           .filter((it) => it.str && it.str.trim())
           .map((it) => ({
@@ -845,10 +861,22 @@
             y: it.transform[5]
           }));
 
+        const pageText = items.map((t) => t.str).join(" ");
+        fullDocText += " " + pageText;
+        pagesData.push({ pageNum: p, items, pageText });
+      }
+
+      const docIsUsd = detectUsdCurrency(fullDocText);
+      const debugLines = [`=== ${safeVendor} (${pdf.numPages} pág.) [DOC_USD=${docIsUsd}] ===`];
+
+      for (const pg of pagesData) {
+        const { items, pageText } = pg;
+        const pageIsUsd = docIsUsd || detectUsdCurrency(pageText);
+
         const bands = [];
         const sortedByY = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
         for (const token of sortedByY) {
-          let band = bands.find((b) => Math.abs(b.y - token.y) <= 4.5);
+          let band = bands.find((b) => Math.abs(b.y - token.y) <= 5.5);
           if (!band) {
             band = { y: token.y, tokens: [] };
             bands.push(band);
@@ -895,7 +923,7 @@
             currentBlock = { lines: [ln], hasPrices: true };
           } else if (currentBlock) {
             const lastLn = currentBlock.lines[currentBlock.lines.length - 1];
-            if (lastLn && Math.abs(lastLn.y - ln.y) <= 18) {
+            if (lastLn && Math.abs(lastLn.y - ln.y) <= 24) {
               currentBlock.lines.push(ln);
             }
           }
@@ -915,7 +943,7 @@
 
           const mainY = blk.lines[0] ? blk.lines[0].y : null;
           const nearbyTokens = mainY !== null
-            ? items.filter((t) => Math.abs(t.y - mainY) <= 8).sort((a, b) => a.x - b.x)
+            ? items.filter((t) => Math.abs(t.y - mainY) <= 10).sort((a, b) => a.x - b.x)
             : blk.lines.flatMap((l) => l.tokens);
 
           const nearbyText = nearbyTokens.map((t) => t.str).join(" ");
@@ -930,10 +958,14 @@
             unitPrice = priceMatches[priceMatches.length - 2];
           }
 
+          const rowIsUsd = docIsUsd || pageIsUsd || detectUsdCurrency(joinedText);
           const fullDesc = buildCompleteDescription(joinedText, qty);
-          if (!fullDesc || fullDesc.length < 4 || isNoiseOrAddressLine(fullDesc)) continue;
+          if (!fullDesc || fullDesc.length < 3 || isNoiseOrAddressLine(fullDesc)) {
+            debugLines.push(`• [OMITIDO] ${joinedText}`);
+            continue;
+          }
 
-          debugLines.push(`• [CANT=${qty} | PU=${unitPrice}] ${fullDesc}`);
+          debugLines.push(`• [CANT=${qty} | PU=${unitPrice} ${rowIsUsd ? "USD" : "MXN"}] ${fullDesc}`);
 
           extracted.push({
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -941,7 +973,8 @@
             vendor: safeVendor,
             conceptPdf: fullDesc,
             qty: qty > 0 ? qty : 1,
-            priceUnitMxn: unitPrice
+            priceUnitMxn: unitPrice,
+            currency: rowIsUsd ? "USD" : "MXN"
           });
         }
       }
@@ -1011,24 +1044,25 @@
         .replace(/\b[a-z]{2,6}-\d+[a-z0-9-]*\b/g, " ")
         .replace(/[^a-z0-9\s]/g, " ")
         .split(/\s+/)
-        .filter((w) => w.length >= 3 && !/^(pza|pz|pieza|piezas|mts|ml|metro|metros|rollo|caja|tramo|para|con|de|del|la|el|los|las|tipo|marca|negro|negra|blanco|blanca|iusa|sqd|square|barreto|chardon|raychem|cooper|sigla|disponibles|ninguno|habil|habiles|dias|dia|spv|mca|cod)$/.test(w));
+        .filter((w) => w.length >= 2 && !/^(pza|pz|pieza|piezas|mts|ml|metro|metros|rollo|caja|tramo|para|con|de|del|la|el|los|las|tipo|marca|negro|negra|blanco|blanca|iusa|sqd|square|barreto|chardon|raychem|cooper|sigla|disponibles|ninguno|habil|habiles|dias|dia|spv|mca|cod)$/.test(w));
 
-      return "gen:" + words.slice(0, 4).join(" ");
+      return "gen:" + words.slice(0, 5).join(" ");
     }
 
     function normalizeComparisonKey(row) {
       return buildCanonicalMaterialKey(row.conceptPdf);
     }
 
-    function getBestPurchasePlan() {
+    function buildGroupedOffers() {
+      const rate = getEffectiveRate();
       const rows = Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [];
       const groups = new Map();
 
       rows.forEach((r) => {
         if (isNoiseOrAddressLine(r.conceptPdf)) return;
-        const pu = Number(r.priceUnitMxn) || 0;
+        const puMxn = getRowUnitMxn(r, rate);
         const qty = Number(r.qty) || 1;
-        if (pu <= 0) return;
+        if (puMxn <= 0) return;
         const key = normalizeComparisonKey(r);
         const displayName = (r.conceptPdf || "Material").trim();
         const vendorName = normalizeVendorName(r.vendor || "Proveedor");
@@ -1043,25 +1077,30 @@
           vendor: vendorName,
           conceptPdf: displayName,
           qty,
-          unitPrice: pu,
-          totalPrice: pu * qty
+          unitPrice: puMxn,
+          totalPrice: puMxn * qty
         };
 
         if (existingVendorIdx === -1) {
           g.offers.push(offerObj);
-        } else if (pu < g.offers[existingVendorIdx].unitPrice) {
+        } else if (puMxn < g.offers[existingVendorIdx].unitPrice) {
           g.offers[existingVendorIdx] = offerObj;
         }
       });
 
+      return groups;
+    }
+
+    function getBestPurchasePlan() {
+      const groups = buildGroupedOffers();
       const picks = [];
       let grandTotal = 0;
       const byVendor = new Map();
 
       groups.forEach((g) => {
-        g.offers.sort((a, b) => a.unitPrice - b.unitPrice);
-        const winner = g.offers[0];
-        const secondBest = g.offers[1] || null;
+        const sorted = [...g.offers].sort((a, b) => a.unitPrice - b.unitPrice);
+        const winner = sorted[0];
+        const secondBest = sorted[1] || null;
         const savingsVsNext = secondBest ? Math.max(0, (secondBest.unitPrice - winner.unitPrice) * winner.qty) : 0;
 
         picks.push({
@@ -1072,7 +1111,7 @@
           unitPrice: winner.unitPrice,
           totalPrice: winner.totalPrice,
           savingsVsNext,
-          offersCount: g.offers.length
+          offersCount: sorted.length
         });
 
         grandTotal += winner.totalPrice;
@@ -1089,6 +1128,77 @@
         grandTotal,
         byVendor: Array.from(byVendor.values()).sort((a, b) => b.subtotal - a.subtotal)
       };
+    }
+
+    function getHighestPurchasePlan() {
+      const groups = buildGroupedOffers();
+      const picks = [];
+      let grandTotal = 0;
+      const byVendor = new Map();
+
+      groups.forEach((g) => {
+        const sortedDesc = [...g.offers].sort((a, b) => b.unitPrice - a.unitPrice);
+        const highest = sortedDesc[0];
+        const lowest = sortedDesc[sortedDesc.length - 1] || highest;
+        const extraVsLowest = Math.max(0, (highest.unitPrice - lowest.unitPrice) * highest.qty);
+
+        picks.push({
+          material: highest.conceptPdf,
+          conceptPdf: highest.conceptPdf,
+          vendor: highest.vendor,
+          qty: highest.qty,
+          unitPrice: highest.unitPrice,
+          totalPrice: highest.totalPrice,
+          extraVsLowest,
+          offersCount: sortedDesc.length
+        });
+
+        grandTotal += highest.totalPrice;
+        if (!byVendor.has(highest.vendor)) {
+          byVendor.set(highest.vendor, { vendor: highest.vendor, itemsCount: 0, subtotal: 0 });
+        }
+        const vEntry = byVendor.get(highest.vendor);
+        vEntry.itemsCount += 1;
+        vEntry.subtotal += highest.totalPrice;
+      });
+
+      return {
+        picks,
+        grandTotal,
+        byVendor: Array.from(byVendor.values()).sort((a, b) => b.subtotal - a.subtotal)
+      };
+    }
+
+    function openOrDownloadReportHtml(htmlDoc, fallbackFilename) {
+      let win = null;
+      try {
+        win = window.open("", "_blank");
+      } catch (_) {
+        win = null;
+      }
+
+      if (win && win.document) {
+        try {
+          win.document.open();
+          win.document.write(htmlDoc);
+          win.document.close();
+          win.focus();
+          return;
+        } catch (_) {
+          try { win.close(); } catch (__) {}
+        }
+      }
+
+      const blob = new Blob([htmlDoc], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fallbackFilename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1200);
+      alert("El navegador bloqueó la ventana emergente; se descargó el reporte listo para abrir o guardar como PDF.");
     }
 
     async function sendPlanToDeliveryAndReception() {
@@ -1119,7 +1229,7 @@
 
       renderAll();
       document.getElementById("pdfCompareStatus").textContent =
-        `Se cargaron ${newItems.length} partidas de compra óptima a Entrega a Distribuidores y Recepción de Material.`;
+        `Se cargaron ${newItems.length} partidas de compra óptima (en MXN) a Entrega a Distribuidores y Recepción de Material.`;
 
       try {
         await pushStateToSupabase();
@@ -1135,6 +1245,7 @@
         return;
       }
 
+      const rate = getEffectiveRate();
       const dateStr = new Date().toLocaleString("es-MX");
       const vendorRowsHtml = plan.byVendor
         .map(
@@ -1167,7 +1278,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <title>CotizaStock — Plan de Compra Óptima</title>
+  <title>CotizaStock — Plan de Compra Óptima (MXN)</title>
   <style>
     body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 28px; }
     h1 { font-size: 20px; margin-bottom: 4px; }
@@ -1189,22 +1300,22 @@
       Guardar como PDF / Imprimir
     </button>
   </div>
-  <h1>CotizaStock — Guía de Compra al Mejor Precio</h1>
-  <div class="meta">Generado: ${escapeHtml(dateStr)} · Partidas seleccionadas: ${plan.picks.length}</div>
+  <h1>CotizaStock — Guía de Compra al Mejor Precio (MXN)</h1>
+  <div class="meta">Generado: ${escapeHtml(dateStr)} · Tipo de cambio USD/MXN: $${rate.toFixed(4)} · Partidas seleccionadas: ${plan.picks.length}</div>
 
-  <h2>1. Resumen a quién comprar y cuánto pagar por empresa</h2>
+  <h2>1. Resumen a quién comprar y cuánto pagar por empresa (MXN)</h2>
   <table>
     <thead>
       <tr>
         <th>Empresa ganadora</th>
         <th style="text-align:center;">Partidas asignadas</th>
-        <th style="text-align:right;">Subtotal a comprar</th>
+        <th style="text-align:right;">Subtotal a comprar (MXN)</th>
       </tr>
     </thead>
     <tbody>${vendorRowsHtml}</tbody>
   </table>
 
-  <h2>2. Detalle pieza por pieza (mejor precio unitario)</h2>
+  <h2>2. Detalle pieza por pieza (mejor precio unitario en MXN)</h2>
   <table>
     <thead>
       <tr>
@@ -1212,8 +1323,8 @@
         <th>Descripción completa del material</th>
         <th>Comprar a</th>
         <th style="text-align:right;">Cant.</th>
-        <th style="text-align:right;">P. Unit.</th>
-        <th style="text-align:right;">Importe</th>
+        <th style="text-align:right;">P. Unit. (MXN)</th>
+        <th style="text-align:right;">Importe (MXN)</th>
       </tr>
     </thead>
     <tbody>${picksRowsHtml}</tbody>
@@ -1225,35 +1336,108 @@
 </body>
 </html>`;
 
-      let win = null;
-      try {
-        win = window.open("", "_blank");
-      } catch (_) {
-        win = null;
+      openOrDownloadReportHtml(htmlDoc, "CotizaStock_Compra_Optima_MXN.html");
+    }
+
+    function exportHighestPurchasePdf() {
+      const plan = getHighestPurchasePlan();
+      if (!plan.picks.length) {
+        alert("Primero analiza o agrega conceptos con precio en la comparativa de PDFs.");
+        return;
       }
 
-      if (win && win.document) {
-        try {
-          win.document.open();
-          win.document.write(htmlDoc);
-          win.document.close();
-          win.focus();
-          return;
-        } catch (_) {
-          try { win.close(); } catch (__) {}
-        }
-      }
+      const rate = getEffectiveRate();
+      const dateStr = new Date().toLocaleString("es-MX");
+      const vendorRowsHtml = plan.byVendor
+        .map(
+          (v) => `
+          <tr>
+            <td><strong>${escapeHtml(v.vendor)}</strong></td>
+            <td style="text-align:center;">${v.itemsCount}</td>
+            <td style="text-align:right;"><strong>${formatMXN(v.subtotal)}</strong></td>
+          </tr>
+        `
+        )
+        .join("");
 
-      const blob = new Blob([htmlDoc], { type: "text/html;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "CotizaStock_Compra_Optima.html";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1200);
-      alert("El navegador bloqueó la ventana emergente; se descargó el reporte listo para abrir o guardar como PDF.");
+      const picksRowsHtml = plan.picks
+        .map(
+          (p, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td><strong>${escapeHtml(p.material)}</strong></td>
+            <td><strong>${escapeHtml(p.vendor)}</strong></td>
+            <td style="text-align:right;">${p.qty}</td>
+            <td style="text-align:right;">${formatMXN(p.unitPrice)}</td>
+            <td style="text-align:right;"><strong>${formatMXN(p.totalPrice)}</strong></td>
+          </tr>
+        `
+        )
+        .join("");
+
+      const htmlDoc = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>CotizaStock — Reporte de Precios Más Altos (MXN)</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 28px; }
+    h1 { font-size: 20px; margin-bottom: 4px; }
+    .meta { color: #4b5563; font-size: 12px; margin-bottom: 18px; }
+    h2 { font-size: 15px; margin: 20px 0 8px; border-bottom: 1px solid #d1d5db; padding-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+    th, td { border: 1px solid #d1d5db; padding: 7px 9px; }
+    th { background: #f3f4f6; text-align: left; }
+    .total-box { margin-top: 14px; padding: 12px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 6px; font-size: 14px; }
+    @media print {
+      .no-print { display: none; }
+      body { margin: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom:14px;">
+    <button onclick="window.print()" style="padding:8px 14px;background:#b45309;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">
+      Guardar como PDF / Imprimir
+    </button>
+  </div>
+  <h1>CotizaStock — Reporte de Precios Más Altos por Partida (MXN)</h1>
+  <div class="meta">Generado: ${escapeHtml(dateStr)} · Tipo de cambio USD/MXN: $${rate.toFixed(4)} · Partidas incluidas: ${plan.picks.length}</div>
+
+  <h2>1. Resumen por empresa con precio más alto (MXN)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Empresa con precio más alto</th>
+        <th style="text-align:center;">Partidas en máximo</th>
+        <th style="text-align:right;">Subtotal máximo (MXN)</th>
+      </tr>
+    </thead>
+    <tbody>${vendorRowsHtml}</tbody>
+  </table>
+
+  <h2>2. Detalle pieza por pieza (precio unitario más alto en MXN)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Descripción completa del material</th>
+        <th>Proveedor más caro</th>
+        <th style="text-align:right;">Cant.</th>
+        <th style="text-align:right;">P. Unit. Máx. (MXN)</th>
+        <th style="text-align:right;">Importe Máx. (MXN)</th>
+      </tr>
+    </thead>
+    <tbody>${picksRowsHtml}</tbody>
+  </table>
+
+  <div class="total-box">
+    <strong>Total combinado precios más altos (MXN): ${formatMXN(plan.grandTotal)}</strong>
+  </div>
+</body>
+</html>`;
+
+      openOrDownloadReportHtml(htmlDoc, "CotizaStock_Precios_Mas_Altos_MXN.html");
     }
 
     function renderVendorWinnerSummary(rows, minByGroup) {
@@ -1263,32 +1447,33 @@
         return;
       }
 
+      const rate = getEffectiveRate();
       const vendorStats = new Map();
       const groupBestVendor = new Map();
 
       rows.forEach((r) => {
         if (isNoiseOrAddressLine(r.conceptPdf)) return;
         const gk = normalizeComparisonKey(r);
-        const pu = Number(r.priceUnitMxn) || 0;
-        if (pu <= 0) return;
+        const puMxn = getRowUnitMxn(r, rate);
+        if (puMxn <= 0) return;
         const bestPu = minByGroup[gk];
-        const isBest = bestPu !== undefined && Math.abs(pu - bestPu) < 0.0001;
+        const isBest = bestPu !== undefined && Math.abs(puMxn - bestPu) < 0.0001;
         if (isBest) groupBestVendor.set(gk, normalizeVendorName(r.vendor || "Proveedor"));
       });
 
       rows.forEach((r) => {
         if (isNoiseOrAddressLine(r.conceptPdf)) return;
         const vName = normalizeVendorName(r.vendor || "Proveedor");
-        const pu = Number(r.priceUnitMxn) || 0;
+        const puMxn = getRowUnitMxn(r, rate);
         const qty = Number(r.qty) || 1;
-        if (pu <= 0) return;
+        if (puMxn <= 0) return;
 
         if (!vendorStats.has(vName)) {
           vendorStats.set(vName, { vendor: vName, itemsQuoted: 0, wins: 0, totalMxn: 0 });
         }
         const st = vendorStats.get(vName);
         st.itemsQuoted += 1;
-        st.totalMxn += pu * qty;
+        st.totalMxn += puMxn * qty;
 
         const gk = normalizeComparisonKey(r);
         if (groupBestVendor.get(gk) === vName) {
@@ -1326,11 +1511,12 @@
 
     function renderPdfComparison() {
       const tbody = document.getElementById("pdfCompareBody");
+      const rate = getEffectiveRate();
       const rows = (Array.isArray(state.pdfComparisons) ? state.pdfComparisons : [])
         .filter((r) => !isNoiseOrAddressLine(r.conceptPdf));
 
       if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="8" class="msg">Sin conceptos comparados aún.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="msg">Sin conceptos comparados aún.</td></tr>';
         document.getElementById("vendorWinnerSummary").innerHTML = "";
         return;
       }
@@ -1339,11 +1525,11 @@
       const countByGroup = {};
       for (const r of rows) {
         const key = normalizeComparisonKey(r);
-        const pu = Number(r.priceUnitMxn) || 0;
-        if (!key || pu <= 0) continue;
+        const puMxn = getRowUnitMxn(r, rate);
+        if (!key || puMxn <= 0) continue;
         countByGroup[key] = (countByGroup[key] || 0) + 1;
-        if (minByGroup[key] === undefined || pu < minByGroup[key]) {
-          minByGroup[key] = pu;
+        if (minByGroup[key] === undefined || puMxn < minByGroup[key]) {
+          minByGroup[key] = puMxn;
         }
       }
 
@@ -1355,29 +1541,38 @@
         const key = normalizeComparisonKey(r);
         const bestUnit = minByGroup[key];
         const hasComparison = (countByGroup[key] || 0) > 1;
-        const pu = Number(r.priceUnitMxn) || 0;
+        const rawPu = Number(r.priceUnitMxn) || 0;
+        const curr = r.currency === "USD" ? "USD" : "MXN";
+        const puMxn = getRowUnitMxn(r, rate);
         const qty = Number(r.qty) || 1;
-        const lineTotal = pu * qty;
-        const isBest = bestUnit !== undefined && pu > 0 && Math.abs(pu - bestUnit) < 0.0001;
+        const lineTotalMxn = puMxn * qty;
+        const isBest = bestUnit !== undefined && puMxn > 0 && Math.abs(puMxn - bestUnit) < 0.0001;
 
         let statusBadge = '<span class="pending-pill">Sin par</span>';
-        if (bestUnit !== undefined && pu > 0) {
+        if (bestUnit !== undefined && puMxn > 0) {
           if (!hasComparison) {
             statusBadge = '<span class="pending-pill">Única cotización</span>';
           } else {
             statusBadge = isBest
               ? '<span class="best-pill">Más barato</span>'
-              : `<span class="pending-pill">+${formatMXN(pu - bestUnit)} c/u</span>`;
+              : `<span class="pending-pill">+${formatMXN(puMxn - bestUnit)} c/u</span>`;
           }
         }
 
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td><input type="text" value="${escapeHtml(vendorVal)}" data-cidx="${idx}" data-field="vendor" style="width:115px;" /></td>
-          <td><input type="text" value="${escapeHtml(r.conceptPdf)}" data-cidx="${idx}" data-field="conceptPdf" style="width:100%;min-width:340px;" /></td>
-          <td><input type="number" step="any" min="0.01" value="${qty}" data-cidx="${idx}" data-field="qty" style="width:76px;" /></td>
-          <td><input type="number" step="0.01" min="0" value="${pu}" data-cidx="${idx}" data-field="priceUnitMxn" style="width:105px;" /></td>
-          <td><strong>${formatMXN(lineTotal)}</strong></td>
+          <td><input type="text" value="${escapeHtml(vendorVal)}" data-cidx="${idx}" data-field="vendor" style="width:110px;" /></td>
+          <td><input type="text" value="${escapeHtml(r.conceptPdf)}" data-cidx="${idx}" data-field="conceptPdf" style="width:100%;min-width:300px;" /></td>
+          <td><input type="number" step="any" min="0.01" value="${qty}" data-cidx="${idx}" data-field="qty" style="width:72px;" /></td>
+          <td><input type="number" step="0.01" min="0" value="${rawPu}" data-cidx="${idx}" data-field="priceUnitMxn" style="width:98px;" /></td>
+          <td>
+            <select data-cidx="${idx}" data-field="currency" style="width:82px;">
+              <option value="MXN" ${curr === "MXN" ? "selected" : ""}>MXN</option>
+              <option value="USD" ${curr === "USD" ? "selected" : ""}>USD</option>
+            </select>
+          </td>
+          <td>${formatMXN(puMxn)}</td>
+          <td><strong>${formatMXN(lineTotalMxn)}</strong></td>
           <td>${bestUnit !== undefined ? formatMXN(bestUnit) : "—"}</td>
           <td>${statusBadge}</td>
           <td><button type="button" class="danger" data-del-cidx="${idx}">✕</button></td>
@@ -1385,7 +1580,7 @@
         tbody.appendChild(tr);
       });
 
-      tbody.querySelectorAll("input").forEach((el) => {
+      tbody.querySelectorAll("input, select").forEach((el) => {
         el.addEventListener("change", async (ev) => {
           const i = Number(ev.target.dataset.cidx);
           const field = ev.target.dataset.field;
@@ -1611,8 +1806,9 @@
         ? d.items.map((it) => ({
             ...it,
             vendor: it.vendor ? normalizeVendorName(it.vendor) : it.vendor,
+            currency: it.currency === "USD" ? "USD" : "MXN",
             quotes: Array.isArray(it.quotes)
-              ? it.quotes.map((q) => ({ ...q, vendor: normalizeVendorName(q.vendor) }))
+              ? it.quotes.map((q) => ({ ...q, vendor: normalizeVendorName(q.vendor), currency: q.currency === "USD" ? "USD" : "MXN" }))
               : it.quotes
           }))
         : [];
@@ -1641,7 +1837,11 @@
       state.pdfComparisons = Array.isArray(d.pdfComparisons)
         ? d.pdfComparisons
             .filter((c) => !isNoiseOrAddressLine(c.conceptPdf))
-            .map((c) => ({ ...c, vendor: normalizeVendorName(c.vendor || "Proveedor") }))
+            .map((c) => ({
+              ...c,
+              vendor: normalizeVendorName(c.vendor || "Proveedor"),
+              currency: c.currency === "USD" ? "USD" : "MXN"
+            }))
         : [];
     }
 
@@ -1672,7 +1872,11 @@
         receptions: state.receptions,
         usdToMxn: getEffectiveRate(),
         pdfs: state.pdfs.map((p) => ({ ...p, vendor: normalizeVendorName(p.vendor) })),
-        pdfComparisons: state.pdfComparisons.map((c) => ({ ...c, vendor: normalizeVendorName(c.vendor) }))
+        pdfComparisons: state.pdfComparisons.map((c) => ({
+          ...c,
+          vendor: normalizeVendorName(c.vendor),
+          currency: c.currency === "USD" ? "USD" : "MXN"
+        }))
       };
 
       const url = `${cfg.url}/rest/v1/main?on_conflict=id`;
@@ -1754,7 +1958,7 @@
       document.getElementById("pdfDebugLog").textContent = lastDebugLog || "Sin registros de depuración.";
       renderPdfComparison();
       statusEl.textContent = totalAdded > 0
-        ? `Listo: se extrajeron y compararon ${totalAdded} partidas.`
+        ? `Listo: se extrajeron y compararon ${totalAdded} partidas (convertidas a MXN si venían en USD).`
         : "No se encontraron partidas con precio en los PDFs seleccionados (revisa 'Ver texto leído').";
 
       try {
@@ -1766,6 +1970,7 @@
 
     document.getElementById("btnSendListToOps").addEventListener("click", sendPlanToDeliveryAndReception);
     document.getElementById("btnExportBestPdf").addEventListener("click", exportBestPurchasePdf);
+    document.getElementById("btnExportHighestPdf").addEventListener("click", exportHighestPurchasePdf);
 
     document.getElementById("btnToggleDebug").addEventListener("click", () => {
       const box = document.getElementById("pdfDebugLog");
@@ -1779,7 +1984,8 @@
         vendor: getSelectedPdfVendor(),
         conceptPdf: "Nuevo material",
         qty: 1,
-        priceUnitMxn: 0
+        priceUnitMxn: 0,
+        currency: "MXN"
       });
       renderPdfComparison();
       await pushStateToSupabase();
@@ -1794,7 +2000,7 @@
     document.getElementById("btnFetchUsd").addEventListener("click", () => fetchUsdToMxn(true));
     document.getElementById("usdRateInput").addEventListener("change", () => {
       state.usdToMxn = getEffectiveRate();
-      renderCatalog();
+      renderAll();
     });
 
     document.getElementById("btnSyncNow").addEventListener("click", async () => {
